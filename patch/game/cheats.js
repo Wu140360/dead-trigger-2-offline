@@ -21,7 +21,7 @@
   'use strict';
 
   var AMOUNT = 10000;
-  var BOX = { center: 0.1255, halfW: 0.021, y1: 0.010, y2: 0.056 };
+  var BOX = { center: 0.1188, halfW: 0.022, y1: 0.008, y2: 0.052 };
 
   function canvasSize() {
     var c = document.getElementById('canvas');
@@ -67,7 +67,8 @@
   }
 
   // Hideout only: the pointer is locked during missions, and the offline server tracks
-  // missionStart / missionEnd for the cases where locking failed.
+  // missionStart / missionEnd for the cases where locking failed. The flag is cleared by
+  // every hideout-only command, so it cannot stay stuck after leaving a mission early.
   function active() {
     if (document.pointerLockElement) return false;
     var api = window.DT2Cheat;
@@ -80,8 +81,28 @@
     return e.target === document.getElementById('canvas');
   }
 
+  // ?golddebug: report the click position and whether it hit, to calibrate the hit box.
+  var DEBUG = /[?&]golddebug\b/.test(location.search);
+  function debugInfo(e) {
+    var s = canvasSize();
+    var hit = onGoldButton(e.clientX, e.clientY);
+    toast('点击 ' + Math.round(e.clientX) + ',' + Math.round(e.clientY) +
+      ' / 画布 ' + s.w + '×' + s.h + (hit ? ' 命中' : ' 未命中'));
+    try {
+      fetch('/__probe?m=' + encodeURIComponent(JSON.stringify({
+        k: 'gold', x: e.clientX, y: e.clientY, w: s.w, h: s.h, hit: hit,
+        mission: window.DT2Cheat ? window.DT2Cheat.inMission() : null
+      })), { keepalive: true }).catch(function () {});
+    } catch (err) {}
+  }
+
   // Capture phase on window, so the click never reaches the canvas / Unity.
   window.addEventListener('mousedown', function (e) {
+    if (DEBUG && isCanvas(e) && e.clientY < window.innerHeight * 0.12) {
+      debugInfo(e);
+      if (onGoldButton(e.clientX, e.clientY)) grant(e);
+      return;
+    }
     if (e.button !== 0 || !isCanvas(e) || !active()) return;
     if (!onGoldButton(e.clientX, e.clientY)) return;
     grant(e);
