@@ -77,21 +77,9 @@ Panel contents:
   The larger presets matter when Windows display scaling makes the window smaller than the
   monitor; mouse coordinates are scaled by the same factor, so hit testing keeps working.
 - 帧率上限: 不限 / 60 / 90 / 120 / 30
-- ＋ 10,000 金币: credits gold to the save (same as the "+" next to the gold counter).
+- ＋ 10,000 金币: credits 10,000 gold to the save and shows a short confirmation.
 
 The panel shows the live frame rate and the current render size, and remembers every choice.
-
-FREE GOLD (金币)
-----------------
-The "+" next to the gold counter opens a store page that is driven by the Madfinger payment
-service and stays empty offline. game/cheats.js consumes clicks on that one button instead:
-the payment page does not open, 10,000 gold is credited to the save and a short
-confirmation appears on screen. The money "+" is untouched and still opens the gold store.
-The same action is available as a button in the settings panel.
-
-The hit box only covers the "+" glyph itself and is only active in the hideout - inside a
-mission the game locks the mouse and the server reports a running mission, so the same area
-behaves normally there.
 
 URL OPTIONS (for troubleshooting)
 ---------------------------------
