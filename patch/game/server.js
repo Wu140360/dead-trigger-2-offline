@@ -590,6 +590,23 @@
   }
   function baseId(id) { return String(id).replace(/\.\d+$/, ''); }
   function findItem(u, name) { return storageItems(u).filter(function (it) { return it.ItemID === name; })[0]; }
+  // Same item, but tolerant about the id the client sends: "CZ75", "Weapon.CZ75" and
+  // "Weapon.CZ75.2" should all find the stored "Weapon.CZ75".
+  function findItemLoose(u, id) {
+    var exact = findItem(u, id);
+    if (exact) return exact;
+    var b = baseId(id);
+    var both = [b, b.indexOf('.') < 0 ? null : b.slice(b.indexOf('.') + 1)];
+    return storageItems(u).filter(function (it) {
+      var name = it.ItemID, nb = baseId(name);
+      if (nb === b) return true;
+      for (var i = 0; i < both.length; i++) {
+        var t = both[i];
+        if (t && (name === t || nb === t || name.slice(-(t.length + 1)) === '.' + t)) return true;
+      }
+      return false;
+    })[0];
+  }
   function freeName(u, id) {
     if (!findItem(u, id)) return id;
     for (var i = 1; i < 200; i++) if (!findItem(u, id + '.' + i)) return id + '.' + i;
@@ -662,7 +679,9 @@
   function completeProduct(u, p) {
     var it = findItem(u, p.ItemID);
     if (p.upgrade) {
-      if (it) { it.Rank = (it.Rank || 1) + 1; it.Location = 'Library'; it.IsNew = true; }
+      // Put the upgraded item back where it came from: a weapon returns to its loadout
+      // slot, a blueprint to the library.
+      if (it) { it.Rank = (it.Rank || 1) + 1; it.Location = p.TargetStorage || 'Library'; it.IsNew = true; }
     } else if (it) {
       var cfg = econ.blueprints[p.bp] || {}, counts = cfg.produceCounts || [];
       it.Location = placeAt(u, p.TargetStorage);
@@ -673,7 +692,7 @@
   function cancelProduct(u, p) {
     var it = findItem(u, p.ItemID), progress = Math.min(Math.max((Date.now() - p.start) / (p.dur * 1000 || 1), 0), 1);
     money(u).Money = (money(u).Money || 0) + Math.round(p.cost * (1 - progress) / 10) * 10;
-    if (p.upgrade) { if (it) it.Location = 'Library'; } else removeItem(u, p.ItemID);
+    if (p.upgrade) { if (it) it.Location = p.TargetStorage || 'Library'; } else removeItem(u, p.ItemID);
   }
   function completeNpcUpgrade(u, npc) {
     var e = entity(u, npc), up = (u.npcUpgrades || {})[npc];
@@ -729,14 +748,37 @@
     (u.productionStarted = u.productionStarted || {})[bpId] = true;
     return hideoutReply(u);
   };
+  // Upgrading sends either the blueprint ("Blueprint.Weapon.CZ75") or the item itself
+  // ("Weapon.CZ75"). Try both, and prefer the real item so a weapon is upgraded in place
+  // instead of its recipe being moved to the Scientist and left there.
   H.productionUpgrade = function (r) {
-    var u = needSession(r), bpId = baseId(r.param), cfg = econ && econ.blueprints[bpId], bp = blueprintItem(u, bpId);
-    if (!cfg || !bp) return fail(400, 'unknown blueprint');
-    var cost = workCost(bpId, bp.Rank || 1, true);
+    var u = needSession(r);
+    var ids = [];
+    [r.param, r.param2].forEach(function (v) {
+      if (v === undefined || v === null || v === '') return;
+      var s = String(v), b = baseId(s);
+      if (ids.indexOf(s) < 0) ids.push(s);
+      if (ids.indexOf(b) < 0) ids.push(b);
+    });
+    var bpId = null, cfg = null;
+    for (var i = 0; i < ids.length && !cfg; i++) {
+      var cand = ids[i].indexOf('Blueprint.') === 0 ? baseId(ids[i]) : 'Blueprint.' + baseId(ids[i]);
+      if (econ.blueprints[cand]) { bpId = cand; cfg = econ.blueprints[cand]; }
+      else if (econ.blueprints[ids[i]]) { bpId = ids[i]; cfg = econ.blueprints[ids[i]]; }
+    }
+    var item = null;
+    for (var j = 0; j < ids.length && !item; j++) item = findItem(u, ids[j]);
+    for (var k = 0; k < ids.length && !item; k++) item = findItemLoose(u, ids[k]);
+    for (var m = 0; m < ids.length && !item; m++) item = blueprintItem(u, baseId(ids[m]));
+    if (!cfg || !item) return fail(400, 'unknown blueprint');
+    var rank = item.Rank || 1;
+    if (rank >= 5) return fail(400, 'max rank');
+    var cost = workCost(bpId, rank, true);
     pay(u, cost.cash, 0);
-    bp.Location = 'Scientist';
+    var back = item.Location;
+    item.Location = 'Scientist';
     var q = queueOf(u, 'Scientist');
-    q.push({ ItemID: bp.ItemID, TargetStorage: 'Library', start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, upgrade: true });
+    q.push({ ItemID: item.ItemID, TargetStorage: back, start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, upgrade: true });
     (u.upgradesStarted = u.upgradesStarted || {})[bpId] = true;
     return hideoutReply(u);
   };
