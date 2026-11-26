@@ -999,8 +999,21 @@
   };
 
   var TRACE = /[?&]trace\b/.test(location.search);
+
+  // Commands that only the hideout UI sends. Seeing one of them means the player is back in
+  // the hideout, so a mission flag that never got cleared (left via the pause menu, page
+  // reloaded mid-mission, ...) must not keep the gold button disabled forever.
+  var HIDEOUT_CMDS = {
+    playerSynchro: 1, questUpdate: 1, questClaimRewards: 1,
+    productionNewOrder: 1, productionUpgrade: 1, productionUpdate: 1, productionFinish: 1,
+    productionHideoutUpgrade: 1, productionHideoutFinish: 1,
+    transBuyItem: 1, transCompleteBlueprint: 1, transExchange: 1,
+    storageMoveItems: 1, storageSeenItem: 1
+  };
+
   function handle(r) {
     var h = H[r.cmd];
+    if (HIDEOUT_CMDS[r.cmd]) inMission = false;
     try {
       if (h) {
         var res = h(r);
