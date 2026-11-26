@@ -89,5 +89,7 @@ URL OPTIONS (for troubleshooting)
   http://127.0.0.1:8642/index.html?debug         log requests in the browser console
   http://127.0.0.1:8642/index.html?trace         also log quest/crafting/mission replies
   http://127.0.0.1:8642/index.html?skiptutorial  mark the tutorial as done (new accounts)
+  http://127.0.0.1:8642/index.html?golddebug     show the click position and whether it hit
+                                                the gold "+" box (use it if gold stops working)
 
 The game content is copyrighted by MADFINGER Games. This package is for your private use.
