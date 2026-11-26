@@ -1,15 +1,17 @@
 // Free gold for the offline build.
 //
-// The store pages are backed by the Madfinger payment service, which does not exist here,
-// so both "+" buttons next to the money/gold counters only lead to empty store screens.
-// Instead of adding a button of our own, clicks on those "+" buttons are caught: the click
-// is swallowed (no store page opens) and gold is credited straight to the local profile.
+// The gold "+" opens a store page backed by the Madfinger payment service, which does not
+// exist here, so it only leads to an empty payment screen. The button itself is a Unity UI
+// element compiled into the game, so its C# handler cannot be replaced from the page; the
+// closest equivalent is to intercept the click on that exact button: the event never
+// reaches Unity (no payment page opens) and the gold is credited to the local profile, so
+// the button behaves like an "add gold" button.
 //
-// The hit boxes are tight on purpose. They are measured on the stock HUD and expressed as
+// Only the gold "+" is intercepted - the money "+" keeps opening the gold store.
+//
+// The hit box is tight on purpose. It is measured on the stock HUD and expressed as
 // fractions of the canvas height, because the game's UI scales with height:
-//   gold  "+" centre ≈ 0.125 H from the right edge
-//   money "+" centre ≈ 0.266 H from the right edge
-//   both            y 0.012 H .. 0.056 H
+//   gold "+" centre ≈ 0.1255 H from the right edge, y 0.010 H .. 0.056 H
 // Anything wider steals clicks from the rest of the top bar.
 //
 // Interception only happens in the hideout: the offline server knows when a mission is
@@ -19,8 +21,7 @@
   'use strict';
 
   var AMOUNT = 10000;
-  var BOX = { halfW: 0.0175, y1: 0.012, y2: 0.056 };
-  var CENTERS = [0.1255, 0.266];   // distance from the right edge, in canvas heights
+  var BOX = { center: 0.1255, halfW: 0.021, y1: 0.010, y2: 0.056 };
 
   function canvasSize() {
     var c = document.getElementById('canvas');
@@ -31,11 +32,8 @@
     var s = canvasSize();
     if (!s.h) return false;
     if (y < s.h * BOX.y1 || y > s.h * BOX.y2) return false;
-    for (var i = 0; i < CENTERS.length; i++) {
-      var cx = s.w - s.h * CENTERS[i];
-      if (x >= cx - s.h * BOX.halfW && x <= cx + s.h * BOX.halfW) return true;
-    }
-    return false;
+    var cx = s.w - s.h * BOX.center;
+    return x >= cx - s.h * BOX.halfW && x <= cx + s.h * BOX.halfW;
   }
 
   function toast(text) {
