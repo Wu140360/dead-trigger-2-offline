@@ -77,8 +77,12 @@ FREE GOLD (金币)
 ----------------
 The "+" buttons next to the money and gold counters normally open store pages that are
 driven by the Madfinger payment service and stay empty offline. game/cheats.js catches
-clicks on that strip of the HUD instead: the store page does not open, 10,000 gold is
-credited to the save and a short confirmation appears on screen. No extra button is added.
+clicks on those two buttons instead: the store page does not open, 10,000 gold is credited
+to the save and a short confirmation appears on screen. No extra button is added.
+
+The hit boxes only cover the "+" glyphs themselves and are only active in the hideout -
+inside a mission the game locks the mouse and the server reports a running mission, so the
+same area behaves normally there.
 
 URL OPTIONS (for troubleshooting)
 ---------------------------------
