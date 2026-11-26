@@ -53,6 +53,11 @@ acceleration curve, and on many mice that makes the view jump while you keep mov
 mouse (Chromium bug 1174298). The same file drops the occasional impossible movement
 delta that some browsers still report.
 
+The same script keeps the right button for aiming: the context menu, selection drag and
+middle-click auto-scroll are suppressed, so right-button aiming does not trigger browser
+mouse gestures. A gesture add-on installed in the browser can still intercept the button
+before the page sees it - turn it off for this page if aiming misbehaves.
+
 Side effect: the mouse may feel slightly different from before (no OS acceleration).
 To turn the fix off, delete the <script src="mousefix.js"></script> line in game/index.html.
 
@@ -61,8 +66,7 @@ DISPLAY OPTIONS (画面设置)
 game/display.js adds a small panel with render resolution (自动 / 1080P / 2K / 4K) and a
 frame-rate cap (不限 / 60 / 90 / 120 / 30).
 
-- It opens when a mission is paused (Esc releases the mouse) and closes when play resumes.
-  F2 opens it anywhere else, for example in the hideout.
+- Press F2 to open or close it. It never opens by itself and never covers the game.
 - 自动 renders at the window size, exactly like the stock build.
 - A preset renders at the chosen height even when Windows display scaling makes the window
   smaller than the monitor; mouse coordinates are scaled to match, so hit testing keeps
