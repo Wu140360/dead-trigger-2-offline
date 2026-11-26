@@ -16,8 +16,9 @@ DEFAULT_COVER = os.path.join(ROOT, 'promo.png')
 OUT = os.path.join(ROOT, 'config.json')
 
 NAME = '死亡扳机2'
-CATEGORY_ID = '3'      # same slot 斗地主.zip uses
+CATEGORY_ID = 3        # numeric, same shape as 真死神VS火影绊_H5游戏包
 TAGS = '射击,僵尸'       # 游戏类型标签
+GAME_TYPE = 'H5'       # required by the platform to launch it as a web game
 
 
 def make_cover(path, size=(720, 405), quality=82):
@@ -44,10 +45,11 @@ def main():
         'name': NAME,
         'cover_path': make_cover(cover),
         'category_id': CATEGORY_ID,
-        'sort_order': '0',
-        'is_hidden': '0',
-        'is_landscape': '1',
+        'sort_order': 0,
+        'is_hidden': 0,
+        'is_landscape': 1,
         'tag': TAGS,
+        'game_type': GAME_TYPE,
     }
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
