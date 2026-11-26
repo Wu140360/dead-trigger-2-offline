@@ -63,15 +63,23 @@ To turn the fix off, delete the <script src="mousefix.js"></script> line in game
 
 DISPLAY OPTIONS (画面设置)
 --------------------------
-game/display.js adds a small panel with render resolution (自动 / 1080P / 2K / 4K) and a
-frame-rate cap (不限 / 60 / 90 / 120 / 30).
+game/display.js adds one round button in the top right corner. Drag it anywhere you like
+(the position is remembered); a single click opens the panel. The button and the panel only
+appear outside missions - they are hidden while the mouse is locked, so nothing floats over
+the game while you play. F2 opens the panel from the keyboard.
 
-- Press F2 to open or close it. It never opens by itself and never covers the game.
-- 自动 renders at the window size, exactly like the stock build.
-- A preset renders at the chosen height even when Windows display scaling makes the window
-  smaller than the monitor; mouse coordinates are scaled to match, so hit testing keeps
-  working.
-- The panel shows the live frame rate and the current render size, and remembers the choice.
+Panel contents:
+
+- 分辨率
+  原生                leave everything alone; the game renders at the window size
+  自适应屏幕分辨率    render at devicePixelRatio, i.e. the screen's real pixel grid
+  1080P / 2K / 4K     render at a fixed height
+  The larger presets matter when Windows display scaling makes the window smaller than the
+  monitor; mouse coordinates are scaled by the same factor, so hit testing keeps working.
+- 帧率上限: 不限 / 60 / 90 / 120 / 30
+- ＋ 10,000 金币: credits gold to the save (same as the "+" next to the gold counter).
+
+The panel shows the live frame rate and the current render size, and remembers every choice.
 
 FREE GOLD (金币)
 ----------------
@@ -79,6 +87,7 @@ The "+" next to the gold counter opens a store page that is driven by the Madfin
 service and stays empty offline. game/cheats.js consumes clicks on that one button instead:
 the payment page does not open, 10,000 gold is credited to the save and a short
 confirmation appears on screen. The money "+" is untouched and still opens the gold store.
+The same action is available as a button in the settings panel.
 
 The hit box only covers the "+" glyph itself and is only active in the hideout - inside a
 mission the game locks the mouse and the server reports a running mission, so the same area
