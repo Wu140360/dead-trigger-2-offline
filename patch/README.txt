@@ -1,0 +1,85 @@
+DEAD TRIGGER 2 - OFFLINE (WebGL 1.3.3)
+======================================
+
+Runs the 2017 browser version of Dead Trigger 2 on your own computer, with no internet,
+no Facebook login and no game servers. Levels come from the Android 1.3.3 release.
+A small built-in stand-in server (game/server.js) runs inside the page and keeps your
+account, money, items, crafting, quests and world map progress.
+
+HOW TO START
+------------
+Windows:      double-click start.bat
+              (uses Python if installed, otherwise a built-in PowerShell server)
+macOS/Linux:  run ./start.sh in a terminal (needs Python 3)
+
+Your browser opens http://127.0.0.1:8642/ . Keep the start window open while playing;
+close it (or press Ctrl+C) to stop. Opening game/index.html directly from disk does NOT
+work - the game must be served by the start script.
+
+The first start takes a while: the game is about 880 MB and loads files as they are needed.
+A desktop browser with WebGL is required (Chrome, Edge or Firefox recommended).
+
+SAVED PROGRESS
+--------------
+Progress is stored in your browser's local storage for http://127.0.0.1:8642 .
+- Use the same browser and the same address to keep your progress.
+- Clearing site data / cookies for 127.0.0.1 erases it.
+- Private/incognito windows do not keep it.
+Developer tools console: DT2Offline.reset() deletes the offline account and starts over.
+
+WHAT WORKS
+----------
+- Title screen, PLAY, account creation without Facebook
+- Tutorial missions
+- Hideout: quests and rewards, crafting with the game's own prices and timers, collecting
+  from the pallet, station upgrades, finishing early with gold, shop, gold exchange
+- World map with story missions (USA campaign first), mission start and end, money and XP
+- All sound and music
+
+KNOWN LIMITS
+------------
+- Not every mission has been played through; report anything that breaks.
+- Challenge goals based on kill counts are not tracked yet.
+- Most hideout stations are drawn as plain white blocks.
+- Multiplayer-like features (friends, tournaments ranking, purchases) do nothing offline.
+- Gold is credited to the save immediately, but the number on the HUD refreshes with the
+  next profile sync (opening the world map, entering a mission, or reloading the page).
+
+MOUSE LOOK
+----------
+The page loads game/mousefix.js, which asks the browser for raw (unadjusted) pointer-lock
+movement. Chrome otherwise feeds pointer-lock movement through the Windows mouse
+acceleration curve, and on many mice that makes the view jump while you keep moving the
+mouse (Chromium bug 1174298). The same file drops the occasional impossible movement
+delta that some browsers still report.
+
+Side effect: the mouse may feel slightly different from before (no OS acceleration).
+To turn the fix off, delete the <script src="mousefix.js"></script> line in game/index.html.
+
+DISPLAY OPTIONS (画面设置)
+--------------------------
+game/display.js adds a small panel with render resolution (自动 / 1080P / 2K / 4K) and a
+frame-rate cap (不限 / 60 / 90 / 120 / 30).
+
+- It opens when a mission is paused (Esc releases the mouse) and closes when play resumes.
+  F2 opens it anywhere else, for example in the hideout.
+- 自动 renders at the window size, exactly like the stock build.
+- A preset renders at the chosen height even when Windows display scaling makes the window
+  smaller than the monitor; mouse coordinates are scaled to match, so hit testing keeps
+  working.
+- The panel shows the live frame rate and the current render size, and remembers the choice.
+
+FREE GOLD (金币)
+----------------
+The "+" buttons next to the money and gold counters normally open store pages that are
+driven by the Madfinger payment service and stay empty offline. game/cheats.js catches
+clicks on that strip of the HUD instead: the store page does not open, 10,000 gold is
+credited to the save and a short confirmation appears on screen. No extra button is added.
+
+URL OPTIONS (for troubleshooting)
+---------------------------------
+  http://127.0.0.1:8642/index.html?debug         log requests in the browser console
+  http://127.0.0.1:8642/index.html?trace         also log quest/crafting/mission replies
+  http://127.0.0.1:8642/index.html?skiptutorial  mark the tutorial as done (new accounts)
+
+The game content is copyrighted by MADFINGER Games. This package is for your private use.

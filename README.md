@@ -1,0 +1,77 @@
+# Dead Trigger 2 — 离线 WebGL 汉化/增强补丁
+
+把 2017 年的 Dead Trigger 2 浏览器版（Unity 5 + Emscripten）跑成本地离线游戏，并在页面层补齐
+鼠标手感、画面设置和内购。
+
+游戏本体（约 880 MB）不放在仓库里，这里只保存改动过的页面脚本、打包工具和说明，方便对比版本。
+
+## 目录
+
+```
+patch/game/            需要覆盖到游戏 game/ 目录的文件
+  index.html           入口页：挂载 mousefix / display / cheats
+  mousefix.js          Pointer Lock 原始位移（修复视角跳变）+ 异常位移过滤
+  display.js           分辨率 / 帧率面板（暂停时出现，F2 呼出）
+  cheats.js            金币“+”拦截，点击直接加金币
+  server.js            离线服务端；新增 DT2Cheat.gold() 与最近登录用户记录
+patch/README.txt       随游戏发布的说明
+tools/build_package.py 按平台格式打包（config.json + game_files/）
+tools/make_config.py   生成 config.json（名称、封面、分类、标签）
+```
+
+## 应用方式
+
+1. 解压游戏包，得到 `DeadTrigger2Offline/game/`。
+2. 把 `patch/game/*` 覆盖进去。
+3. 用 `start.bat`（Windows）或 `./start.sh` 启动，浏览器打开 `http://127.0.0.1:8642/`。
+
+## 各项改动的原理
+
+### 1. 视角跳变（mousefix.js）
+
+Unity WebGL 通过 Pointer Lock 取相对位移。构建里调用的是无参 `requestPointerLock()`，
+Chrome 默认把位移套上系统鼠标加速曲线，高回报率鼠标会出现异常大的 `movementX/Y`
+（Chromium bug 1174298），表现为“一直移动鼠标时视角突然跳一下”。
+
+补丁改成 `requestPointerLock({unadjustedMovement: true})`，并在不支持时自动回退；另外把单次
+事件里超过 600 px 的位移直接丢掉（物理上不可能，属于浏览器伪影）。
+
+### 2. 分辨率与帧率（display.js）
+
+Unity 的渲染尺寸来自 canvas 的 CSS 尺寸。Windows 显示缩放 150% 时，1080p 屏幕的 CSS 尺寸只有
+1280×720，游戏就按 720p 渲染再被浏览器放大。
+
+做法：给 canvas 的容器套一个 CSS `zoom`（例如 1/1.5），布局尺寸变成 1920×1080，Unity 随之按
+1080p 渲染，浏览器再缩回窗口大小显示。**关键的配套改动**是把鼠标事件的 `clientX/clientY/
+movementX/movementY` 按同一倍率放大，否则游戏内部的点击/瞄准会整体偏移（这就是第一版“按钮全点不了”
+的原因）。
+
+帧率：Unity 的主循环在 `requestAnimationFrame` 上，若游戏要求低帧率，emscripten 会改成
+`setTimeout` 或按 `timingValue` 跳帧；补丁统一改回 rAF，并把 `timingValue` 置 1，再按用户选择的
+上限做时间片跳帧。
+
+面板只在暂停（任务中按 Esc 释放鼠标）或按 F2 时出现，不在游戏画面上常驻按钮。
+
+### 3. 金币（cheats.js + server.js）
+
+两个“+”按钮原本跳转到 Madfinger 支付页，离线环境下页面是空的。补丁改为在捕获阶段拦截右上角
+HUD 那条区域的点击：不打开支付页，直接给存档加 10000 金币并提示。
+
+命中区域按画布高度的比例计算（右边缘 0.30H–0.095H、顶部 0.075H），以适应不同分辨率；商店页
+的“后退”按钮在 0.08H 以内，不受影响。
+
+金币改的是离线服务端存档，界面数字要等下一次 `playerSynchro` 才刷新（打开世界地图、进出任务或
+刷新页面）。
+
+## 版本
+
+- v1 鼠标视角跳变修复（mousefix.js）
+- v2 画面设置面板、金币拦截、按平台格式打包
+
+## 已知问题
+
+- 分辨率预设依赖 CSS zoom，未在超宽屏/多显示器切换下充分验证；异常时按 F2 选“自动”即可恢复。
+- 金币到账与 HUD 刷新之间有延迟（见上）。
+- 游戏内设置界面是 Unity 编译产物，无法直接往里加控件；面板改为“暂停时出现”，不额外挂常驻按钮。
+
+游戏内容版权归 MADFINGER Games 所有，本仓库仅存放私人使用的修改。
