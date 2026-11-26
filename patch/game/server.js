@@ -228,7 +228,14 @@
     save();
     return ok({ User: fullProfile(u) });
   };
-  H.onlineStatusSet = function () { return ok({}); };
+  // Tracks whether the player is inside a mission. The HUD gold cheats are only valid in
+  // the hideout, where the "+" buttons live.
+  var inMission = false;
+  H.onlineStatusSet = function (r) {
+    var s = parseJson(r.param, {});
+    if (s && typeof s.Status === 'string' && /hideout/i.test(s.Status)) inMission = false;
+    return ok({});
+  };
   H.fingerPrint = function () { return ok({}); };
   H.cloudLog = function () { return ok({}); };
   H.getProductsInfo = function () { return ok({}); };
@@ -922,6 +929,7 @@
   // The client waits for a "User" block in the reply before it lets the mission start.
   H.missionStart = function (r) {
     var u = needSession(r);
+    inMission = true;
     u.currentMission = { id: r.param, info: parseJson(r.param2, {}), started: now() };
     save();
     return ok({ Mission: { Seed: u.currentMission.seed = Math.floor(Math.random() * 2147483647) },
@@ -946,6 +954,7 @@
   }
   H.missionEnd = function (r) {
     var u = needSession(r), report = parseJson(r.param2, {}), changes = [];
+    inMission = false;
     u.lastMission = { id: r.param, result: report.Result, ended: now() };
     // The client shows (and adds locally) the money and XP it computed; keep the profile in step.
     var stats = report.Statistics || {}, d = u.user.Data = u.user.Data || {}, ud = d.UserData = d.UserData || {};
@@ -1054,6 +1063,7 @@
   // Credits gold to the signed-in player and returns the new balance, or null when no
   // player has signed in yet. The client picks the change up on its next synchronise.
   window.DT2Cheat = {
+    inMission: function () { return inMission; },
     gold: function (amount) {
       var u = lastUser;
       if (!u) {
