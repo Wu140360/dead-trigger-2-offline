@@ -70,6 +70,9 @@
   // multiplied by the factor. Without this every click lands in the top-left corner of the
   // game's screen once a preset is active.
   function scaleInput(e) {
+    // Never touch coordinates while the settings button is being dragged: the pointer can
+    // leave the button, the event target becomes the canvas, and the drag would run away.
+    if (window.__dt2Drag) return;
     var f = resolutionFactor();
     if (f === 1) return;
     if (e.target !== canvas) return;
@@ -299,6 +302,7 @@
     var r = fab.getBoundingClientRect();
     drag = { dx: x - r.left, dy: y - r.top, sx: x, sy: y, moved: false };
     fab.className = 'dragging';
+    window.__dt2Drag = true;
     e.preventDefault();
     e.stopPropagation();
   }
@@ -311,6 +315,7 @@
     if (!drag) return;
     var moved = drag.moved;
     drag = null;
+    window.__dt2Drag = false;
     fab.className = '';
     if (moved) save(); else togglePanel();
   }
