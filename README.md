@@ -36,6 +36,9 @@ Chrome 默认把位移套上系统鼠标加速曲线，高回报率鼠标会出�
 补丁改成 `requestPointerLock({unadjustedMovement: true})`，并在不支持时自动回退；另外把单次
 事件里超过 600 px 的位移直接丢掉（物理上不可能，属于浏览器伪影）。
 
+同一个文件里还压掉了右键的默认行为（`contextmenu`、中键自动滚动、选择拖拽），否则右键瞄准容易
+被浏览器菜单或鼠标手势插件抢走。手势插件在页面之前就拿走了按键，只能在该页面上关掉插件。
+
 ### 2. 分辨率与帧率（display.js）
 
 Unity 的渲染尺寸来自 canvas 的 CSS 尺寸。Windows 显示缩放 150% 时，1080p 屏幕的 CSS 尺寸只有
@@ -50,7 +53,7 @@ movementX/movementY` 按同一倍率放大，否则游戏内部的点击/瞄准�
 `setTimeout` 或按 `timingValue` 跳帧；补丁统一改回 rAF，并把 `timingValue` 置 1，再按用户选择的
 上限做时间片跳帧。
 
-面板只在暂停（任务中按 Esc 释放鼠标）或按 F2 时出现，不在游戏画面上常驻按钮。
+面板只按 F2 开关，不会自动弹出，也不会遮挡游戏画面。
 
 ### 3. 金币（cheats.js + server.js）
 
@@ -63,10 +66,30 @@ HUD 那条区域的点击：不打开支付页，直接给存档加 10000 金币
 金币改的是离线服务端存档，界面数字要等下一次 `playerSynchro` 才刷新（打开世界地图、进出任务或
 刷新页面）。
 
+## 打包（H5 游戏包）
+
+参照 `真死神VS火影绊_H5游戏包.zip` 的结构：
+
+```
+config.json          name / cover_path / category_id / sort_order / is_hidden /
+                     is_landscape / tag / game_type="H5"
+game_files/          index.html + 全部资源（相对路径，可放在任意子目录下托管）
+```
+
+几点和第一版的差别，都是平台加载失败的可能原因：
+
+- 必须有 `"game_type": "H5"`，否则平台不按网页游戏启动。
+- `category_id`/`sort_order`/`is_hidden`/`is_landscape` 用数字（和参考包一致）。
+- `index.html` 去掉了 `?v=xxxx` 版本查询串：部分静态服务器会把查询串当文件名的一部分返回 404。
+- 补上了 `viewport` / `screen-orientation` / `x5-*` 等 H5 包通用 meta，内嵌 WebView 里不会按
+  980px 排版。
+
 ## 版本
 
 - v1 鼠标视角跳变修复（mousefix.js）
 - v2 画面设置面板、金币拦截、按平台格式打包
+- v3 右键瞄准不再触发浏览器手势；设置面板改为仅 F2 打开；按 H5 游戏包格式重打包（game_type、
+  数字字段、去查询串、补 meta）
 
 ## 已知问题
 
