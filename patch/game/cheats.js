@@ -52,19 +52,25 @@
     } catch (e) {}
   }
 
-  function grant(ev) {
+  function addGold() {
     if (!window.DT2Cheat) return false;
     var total = window.DT2Cheat.gold(AMOUNT);
     if (total === null || total === undefined) return false;
-    if (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-    }
     toast('+' + AMOUNT.toLocaleString() + ' 金币（共 ' + total.toLocaleString() + '）');
     pokeSync();
     return true;
   }
+
+  function grant(ev) {
+    if (!addGold()) return false;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+    return true;
+  }
+
+  // Used by the floating settings panel.
+  window.DT2Gold = { add: addGold };
 
   // Hideout only: the pointer is locked during missions, and the offline server tracks
   // missionStart / missionEnd for the cases where locking failed. The flag is cleared by
