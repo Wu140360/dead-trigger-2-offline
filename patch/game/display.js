@@ -1,8 +1,7 @@
 // Display options for the Dead Trigger 2 WebGL build.
 //
-// The panel is not a permanent overlay: it appears when the game is paused (pointer lock
-// released, i.e. the player pressed Esc in a mission) or with F2, so nothing floats on top
-// of the game while it runs.
+// The panel is never shown by itself: F2 opens and closes it, and entering pointer lock
+// (i.e. resuming play) hides it, so nothing floats on top of the game while it runs.
 //
 // Resolution: Unity sizes its render target from the canvas' CSS size. To render above the
 // window resolution the canvas gets a larger CSS size and is zoomed back down, and mouse
@@ -213,14 +212,9 @@
   }
   function closePanel() { panel.style.display = 'none'; }
 
-  // The panel belongs to the pause screen: it opens when a locked pointer is released and
-  // closes as soon as play resumes. F2 is the fallback outside missions.
-  var wasLocked = false;
+  // F2 only: the panel never opens by itself, so it cannot cover the game while playing.
   document.addEventListener('pointerlockchange', function () {
-    var locked = !!document.pointerLockElement;
-    if (locked) closePanel();
-    else if (wasLocked) openPanel();
-    wasLocked = locked;
+    if (document.pointerLockElement) closePanel();
   });
   window.addEventListener('keydown', function (e) {
     if (e.key === 'F2') {
