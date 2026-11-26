@@ -43,16 +43,8 @@
   }
 
   function grant(ev) {
-    var s = canvasSize();
-    var dbg = { k: 'gold', x: ev && ev.clientX, y: ev && ev.clientY, w: s.w, h: s.h, api: !!window.DT2Cheat };
-    if (!window.DT2Cheat) {
-      dbg.ret = 'no-api';
-      report(dbg);
-      return false;
-    }
+    if (!window.DT2Cheat) return false;
     var total = window.DT2Cheat.gold(AMOUNT);
-    dbg.ret = total;
-    report(dbg);
     if (total === null || total === undefined) return false;
     if (ev) {
       ev.preventDefault();
@@ -64,10 +56,6 @@
     return true;
   }
 
-  function report(o) {
-    try { fetch('/__probe?m=' + encodeURIComponent(JSON.stringify(o)), { keepalive: true }).catch(function () {}); } catch (e) {}
-  }
-
   function isCanvas(e) {
     return e.target === document.getElementById('canvas');
   }
@@ -76,10 +64,7 @@
   window.addEventListener('mousedown', function (e) {
     if (document.pointerLockElement) return;   // in a mission: no HUD to intercept
     if (!isCanvas(e) || e.button !== 0) return;
-    if (!inGoldStrip(e.clientX, e.clientY)) {
-      report({ k: 'gold-miss', x: e.clientX, y: e.clientY, tgt: e.target && e.target.id });
-      return;
-    }
+    if (!inGoldStrip(e.clientX, e.clientY)) return;
     grant(e);
   }, true);
 
