@@ -75,14 +75,14 @@ frame-rate cap (不限 / 60 / 90 / 120 / 30).
 
 FREE GOLD (金币)
 ----------------
-The "+" buttons next to the money and gold counters normally open store pages that are
-driven by the Madfinger payment service and stay empty offline. game/cheats.js catches
-clicks on those two buttons instead: the store page does not open, 10,000 gold is credited
-to the save and a short confirmation appears on screen. No extra button is added.
+The "+" next to the gold counter opens a store page that is driven by the Madfinger payment
+service and stays empty offline. game/cheats.js consumes clicks on that one button instead:
+the payment page does not open, 10,000 gold is credited to the save and a short
+confirmation appears on screen. The money "+" is untouched and still opens the gold store.
 
-The hit boxes only cover the "+" glyphs themselves and are only active in the hideout -
-inside a mission the game locks the mouse and the server reports a running mission, so the
-same area behaves normally there.
+The hit box only covers the "+" glyph itself and is only active in the hideout - inside a
+mission the game locks the mouse and the server reports a running mission, so the same area
+behaves normally there.
 
 URL OPTIONS (for troubleshooting)
 ---------------------------------
