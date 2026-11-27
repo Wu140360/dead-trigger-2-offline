@@ -773,12 +773,16 @@
     if (!cfg || !item) return fail(400, 'unknown blueprint');
     var rank = item.Rank || 1;
     if (rank >= 5) return fail(400, 'max rank');
+    // Queue the upgrade at the worker that owns this blueprint (Gunsmith for weapons), the
+    // same place production orders go: that is the queue the client renders progress from.
+    // Filing it under "Scientist" made the upgrade invisible, so the button stayed active
+    // and every extra click charged again.
+    var npc = npcName(cfg.worker) || 'Scientist';
+    var q = queueOf(u, npc);
+    for (var n = 0; n < q.length; n++) if (q[n].ItemID === item.ItemID) return hideoutReply(u);
     var cost = workCost(bpId, rank, true);
     pay(u, cost.cash, 0);
-    var back = item.Location;
-    item.Location = 'Scientist';
-    var q = queueOf(u, 'Scientist');
-    q.push({ ItemID: item.ItemID, TargetStorage: back, start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, upgrade: true });
+    q.push({ ItemID: item.ItemID, TargetStorage: item.Location, start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, upgrade: true });
     (u.upgradesStarted = u.upgradesStarted || {})[bpId] = true;
     return hideoutReply(u);
   };
