@@ -42,51 +42,47 @@ KNOWN LIMITS
 - Challenge goals based on kill counts are not tracked yet.
 - Most hideout stations are drawn as plain white blocks.
 - Multiplayer-like features (friends, tournaments ranking, purchases) do nothing offline.
-- Gold is credited to the save immediately, but the number on the HUD refreshes with the
-  next profile sync (opening the world map, entering a mission, or reloading the page).
+- Upgrading a blueprint (科技) is still the stock logic; the result is not verified yet.
+- Gold is credited to the save immediately, but the HUD number refreshes with the next
+  profile sync (opening the world map, entering a mission, or reloading the page).
 
 MOUSE LOOK
 ----------
-The page loads game/mousefix.js, which asks the browser for raw (unadjusted) pointer-lock
-movement. Chrome otherwise feeds pointer-lock movement through the Windows mouse
-acceleration curve, and on many mice that makes the view jump while you keep moving the
-mouse (Chromium bug 1174298). The same file drops the occasional impossible movement
-delta that some browsers still report.
+game/mousefix.js asks the browser for raw (unadjusted) pointer-lock movement. Chrome
+otherwise feeds pointer-lock movement through the Windows mouse acceleration curve, and on
+many mice that makes the view jump while you keep moving the mouse (Chromium bug 1174298).
+The same file drops the occasional impossible movement delta that some browsers report.
 
-The same script keeps the right button for aiming: the context menu, selection drag and
-middle-click auto-scroll are suppressed, so right-button aiming does not trigger browser
-mouse gestures. A gesture add-on installed in the browser can still intercept the button
-before the page sees it - turn it off for this page if aiming misbehaves.
-
-Side effect: the mouse may feel slightly different from before (no OS acceleration).
-To turn the fix off, delete the <script src="mousefix.js"></script> line in game/index.html.
+Side effect: no OS mouse acceleration, which usually feels better for aiming. To turn the
+fix off, delete the <script src="mousefix.js"></script> line in game/index.html.
 
 DISPLAY OPTIONS (画面设置)
 --------------------------
 game/display.js adds one round button in the top right corner. Drag it anywhere you like
-(the position is remembered); a single click opens the panel. The button and the panel only
-appear outside missions - they are hidden while the mouse is locked, so nothing floats over
-the game while you play. F2 opens the panel from the keyboard.
+(the position is remembered); a single click opens the panel. The button and the panel are
+hidden while a mission is running, so nothing floats over the game while you play. F2 opens
+the panel from the keyboard.
 
 Panel contents:
-
-- 分辨率
   原生                leave everything alone; the game renders at the window size
   自适应屏幕分辨率    render at devicePixelRatio, i.e. the screen's real pixel grid
-  1080P / 2K / 4K     render at a fixed height
-  The larger presets matter when Windows display scaling makes the window smaller than the
-  monitor; mouse coordinates are scaled by the same factor, so hit testing keeps working.
-- 帧率上限: 不限 / 60 / 90 / 120 / 30
-- ＋ 10,000 金币: credits 10,000 gold to the save and shows a short confirmation.
+  1080P / 2K / 4K     render at a fixed height (matters when Windows display scaling makes
+                      the window smaller than the monitor; mouse coordinates are scaled to
+                      match, so hit testing keeps working)
+  帧率上限            不限 / 60 / 90 / 120 / 30
+  ＋ 10,000 金币      credits 10,000 gold to the save
 
 The panel shows the live frame rate and the current render size, and remembers every choice.
 
+FREE GOLD (金币)
+----------------
+The "+" buttons in the HUD still open the game's own store pages. Gold is added from the
+settings panel instead: "＋ 10,000 金币" credits the save and shows a short confirmation.
+
 URL OPTIONS (for troubleshooting)
 ---------------------------------
-  http://127.0.0.1:8642/index.html?debug         log requests in the browser console
-  http://127.0.0.1:8642/index.html?trace         also log quest/crafting/mission replies
+  http://127.0.0.1:8642/index.html?debug   log requests in the browser console
+  http://127.0.0.1:8642/index.html?trace   also log quest/crafting/mission replies
   http://127.0.0.1:8642/index.html?skiptutorial  mark the tutorial as done (new accounts)
-  http://127.0.0.1:8642/index.html?golddebug     show the click position and whether it hit
-                                                the gold "+" box (use it if gold stops working)
 
 The game content is copyrighted by MADFINGER Games. This package is for your private use.

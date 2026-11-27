@@ -1,111 +1,88 @@
-# Dead Trigger 2 — 离线 WebGL 汉化/增强补丁
+# Dead Trigger 2 — 离线 WebGL 增强补丁
 
-把 2017 年的 Dead Trigger 2 浏览器版（Unity 5 + Emscripten）跑成本地离线游戏，并在页面层补齐
-鼠标手感、画面设置和内购。
+在 [cvan/DT2](https://github.com/cvan/DT2) 那套离线版（Unity 5 + Emscripten，无服务器、无 Facebook 登录）之上，
+补三个页面级功能。**仓库里不放游戏本体**（约 880 MB），只放改动过的脚本、打包工具和文档。
 
-游戏本体（约 880 MB）不放在仓库里，这里只保存改动过的页面脚本、打包工具和说明，方便对比版本。
+当前 `main` 是**稳定基线 v1.0.0**：由原始游戏包 `DeadTrigger2Offline.zip` 重新构建，只包含在浏览器里
+实测通过的改动。未验证的实验一律走支线分支，验证通过后才合并。
 
-## 目录
+## 稳定版包含的修改
+
+| 功能 | 文件 | 状态 |
+|---|---|---|
+| 鼠标视角跳变修复 | `mousefix.js` | 实测通过（Chromium 1174298） |
+| 分辨率 / 帧率面板 | `display.js` + `index.html` + `server.js` | 实测通过（1080P 渲染 1033×1080，30 帧上限生效，面板可开合） |
+| 加金币 | `cheats.js` + `server.js` | 实测通过（10 → 10,010，HUD 同步） |
+
+不包含（曾尝试但不成熟，见 `archive/v1-v9-experiments` 分支）：游戏内“+”点击拦截、科技升级修复、
+H5 包格式调整、右键手势屏蔽。
+
+## 目录结构
 
 ```
-patch/game/            需要覆盖到游戏 game/ 目录的文件
-  index.html           入口页：挂载 mousefix / display / cheats
-  mousefix.js          Pointer Lock 原始位移（修复视角跳变）+ 异常位移过滤
-  display.js           分辨率 / 帧率面板（暂停时出现，F2 呼出）
-  cheats.js            金币“+”拦截，点击直接加金币
-  server.js            离线服务端；新增 DT2Cheat.gold() 与最近登录用户记录
-patch/README.txt       随游戏发布的说明
-tools/build_package.py 按平台格式打包（config.json + game_files/）
-tools/make_config.py   生成 config.json（名称、封面、分类、标签）
+patch/game/           覆盖到游戏 game/ 目录
+  index.html          入口页：canvas 容器 + 挂载三个脚本
+  mousefix.js         Pointer Lock 原始位移 + 异常位移过滤
+  display.js          可拖动悬浮按钮 + 分辨率/帧率面板（关卡内自动隐藏）
+  cheats.js           加金币动作（供面板调用）
+  server.js           离线服务端 + DT2Cheat.gold() + 任务状态标记
+patch/README.txt      随游戏分发的说明
+tools/build_package.py  按平台格式打包（config.json + game_files/）
+tools/make_config.py    生成 config.json（名称/封面/分类/标签）
 ```
 
 ## 应用方式
 
-1. 解压游戏包，得到 `DeadTrigger2Offline/game/`。
+1. 解压原始游戏包，得到 `DeadTrigger2Offline/game/`。
 2. 把 `patch/game/*` 覆盖进去。
-3. 用 `start.bat`（Windows）或 `./start.sh` 启动，浏览器打开 `http://127.0.0.1:8642/`。
+3. `start.bat`（Windows）或 `./start.sh` 启动，浏览器打开 `http://127.0.0.1:8642/`。
 
-## 各项改动的原理
+## 三个功能怎么工作
 
-### 1. 视角跳变（mousefix.js）
+**鼠标视角跳变**：构建里调用的是无参 `requestPointerLock()`，Chrome 会把位移套上系统鼠标加速曲线，
+高回报率鼠标会出现异常大的 `movementX/Y`。补丁改成 `requestPointerLock({unadjustedMovement:true})`
+并在不支持时回退，同时丢弃单次超过 600 px 的位移。
 
-Unity WebGL 通过 Pointer Lock 取相对位移。构建里调用的是无参 `requestPointerLock()`，
-Chrome 默认把位移套上系统鼠标加速曲线，高回报率鼠标会出现异常大的 `movementX/Y`
-（Chromium bug 1174298），表现为“一直移动鼠标时视角突然跳一下”。
+**分辨率 / 帧率**：Unity 的渲染尺寸取自 canvas 的 CSS 尺寸。补丁给容器套 CSS `zoom` 放大布局尺寸，
+Unity 就按更大分辨率渲染，浏览器再缩回窗口；关键是同时把鼠标事件的 `clientX/clientY/movementX/movementY`
+按同倍率放大，否则点击/瞄准会整体偏移。档位：原生（不改）/ 自适应屏幕分辨率（按 devicePixelRatio）/
+1080P / 2K / 4K；帧率上限 不限 / 60 / 90 / 120 / 30。按钮可拖动，位置记在 localStorage，关卡内（鼠标锁定
+或服务端标记任务中）自动隐藏。
 
-补丁改成 `requestPointerLock({unadjustedMovement: true})`，并在不支持时自动回退；另外把单次
-事件里超过 600 px 的位移直接丢掉（物理上不可能，属于浏览器伪影）。
+**加金币**：面板里的“＋ 10,000 金币”调用 `DT2Cheat.gold()`，直接给离线存档加金币并提示；游戏内右上角
+两个“+”保持原样。金币数字要等下一次 `playerSynchro` 才刷新（打开世界地图、进出任务或刷新页面）。
 
-同一个文件里还压掉了右键的默认行为（`contextmenu`、中键自动滚动、选择拖拽），否则右键瞄准容易
-被浏览器菜单或鼠标手势插件抢走。手势插件在页面之前就拿走了按键，只能在该页面上关掉插件。
+## 打包成 H5 游戏包
 
-### 2. 分辨率与帧率（display.js）
-
-Unity 的渲染尺寸来自 canvas 的 CSS 尺寸。Windows 显示缩放 150% 时，1080p 屏幕的 CSS 尺寸只有
-1280×720，游戏就按 720p 渲染再被浏览器放大。
-
-做法：给 canvas 的容器套一个 CSS `zoom`（例如 1/1.5），布局尺寸变成 1920×1080，Unity 随之按
-1080p 渲染，浏览器再缩回窗口大小显示。**关键的配套改动**是把鼠标事件的 `clientX/clientY/
-movementX/movementY` 按同一倍率放大，否则游戏内部的点击/瞄准会整体偏移（这就是第一版“按钮全点不了”
-的原因）。
-
-档位：
-
-- **原生**——完全不改，游戏按窗口 CSS 尺寸渲染
-- **自适应屏幕分辨率**——按 `devicePixelRatio` 渲染（150% 缩放的 1080p 屏 → 1920×1080）
-- **1080P / 2K / 4K**——按固定高度渲染，宽度按窗口比例
-
-帧率：Unity 的主循环在 `requestAnimationFrame` 上，若游戏要求低帧率，emscripten 会改成
-`setTimeout` 或按 `timingValue` 跳帧；补丁统一改回 rAF，并把 `timingValue` 置 1，再按用户选择的
-上限做时间片跳帧。
-
-界面：右上角一个**可拖动**的圆形按钮（位置记在 localStorage），点一下展开面板；按钮和面板在关卡内
-（指针锁定或 `inMission`）会自动隐藏，不会挡住游戏。面板里同时有“＋10,000 金币”。F2 也能开关面板。
-
-### 3. 金币（cheats.js + server.js）
-
-设置面板里的“＋ 10,000 金币”，直接调离线服务端的 `DT2Cheat.gold()` 给存档加金币并提示。
-游戏内右上角那两个“+”不再做任何拦截，行为与原始版本一致（打开各自的商店页）。
-
-金币改的是离线服务端存档，界面数字要等下一次 `playerSynchro` 才刷新（打开世界地图、进出任务或
-刷新页面）。
-
-## 打包（H5 游戏包）
-
-参照 `真死神VS火影绊_H5游戏包.zip` 的结构：
-
-```
-config.json          name / cover_path / category_id / sort_order / is_hidden /
-                     is_landscape / tag / game_type="H5"
-game_files/          index.html + 全部资源（相对路径，可放在任意子目录下托管）
+```bash
+python tools/make_config.py [封面图.png]   # 生成 config.json
+python tools/build_package.py              # 生成 死亡扳机2.zip
 ```
 
-几点和第一版的差别，都是平台加载失败的可能原因：
+包结构对齐 `斗地主.zip` / `真死神VS火影绊_H5游戏包.zip`：根目录 `config.json` + `game_files/`。
 
-- 必须有 `"game_type": "H5"`，否则平台不按网页游戏启动。
-- `category_id`/`sort_order`/`is_hidden`/`is_landscape` 用数字（和参考包一致）。
-- `index.html` 去掉了 `?v=xxxx` 版本查询串：部分静态服务器会把查询串当文件名的一部分返回 404。
-- 补上了 `viewport` / `screen-orientation` / `x5-*` 等 H5 包通用 meta，内嵌 WebView 里不会按
-  980px 排版。
+## 分支与版本管理
 
-## 版本
+- `main`：**只放实测通过的改动**。每次合并前必须在浏览器里跑过下面的验证清单。
+- `experiment/<主题>`：任何未验证的想法（例如科技升级修复、H5 平台兼容调整）在这里开发，
+  提交信息写清“未验证 + 复现步骤”，验证通过后再合回 `main`。
+- `archive/*`：历史快照，只读。`archive/v1-v9-experiments` 保存了 v1–v9 的全部尝试（含被回滚的改动）。
 
-- v1 鼠标视角跳变修复（mousefix.js）
-- v2 画面设置面板、金币拦截、按平台格式打包
-- v3 右键瞄准不再触发浏览器手势；设置面板改为仅 F2 打开；按 H5 游戏包格式重打包（game_type、
-  数字字段、去查询串、补 meta）
-- v4 金币命中区缩成两个贴合“+”的小方框，并且只在藏身处生效（关卡内不再触发）
-- v5 只拦截金币“+”，金钱“+”保持原样
-- v6 修复任务标记卡死导致金币失效；按 1:1 截图重新校准命中区；新增 ?golddebug
-- v7 设置与加金币合并为一个可拖动悬浮按钮，关卡内自动隐藏；分辨率档位改为 原生 / 自适应屏幕
-  分辨率 / 1080P / 2K / 4K
-- v8 去掉游戏内“+”的点击拦截（金币只走面板按钮）；修复拖动偏移（拖动时不再缩放鼠标坐标）；
-  升级改为优先升级物品本身并把物品放回原槽位（武器回装备栏、蓝图回图书馆），支持最高 5 级
+提交信息格式：`<范围>: <做了什么>` + 正文写“验证方式/结果”。
+
+## 验证清单（合并到 main 前）
+
+- [ ] 标题页能进，藏身处能进，任务能开始
+- [ ] 悬浮按钮能拖动、能开合，进入关卡后隐藏
+- [ ] 切到 1080P 后画面变清晰，点击按钮位置正确（不是全点不动或偏移）
+- [ ] 帧率上限 30 生效（面板读数）
+- [ ] 面板加金币后 HUD 数字增加
+- [ ] 鼠标转视角平滑，长时间移动不跳变
 
 ## 已知问题
 
-- 分辨率预设依赖 CSS zoom，未在超宽屏/多显示器切换下充分验证；异常时按 F2 选“自动”即可恢复。
-- 金币到账与 HUD 刷新之间有延迟（见上）。
-- 游戏内设置界面是 Unity 编译产物，无法直接往里加控件；面板改为“暂停时出现”，不额外挂常驻按钮。
+- 分辨率档位依赖 CSS zoom，超宽屏/多显示器切换未充分验证；异常时选“原生”即可恢复。
+- 金币与 HUD 刷新之间有一次同步延迟。
+- 科技升级（`productionUpgrade`）在 stable 里仍是原版逻辑，升级后的表现待验证，相关改动在支线。
 
 游戏内容版权归 MADFINGER Games 所有，本仓库仅存放私人使用的修改。

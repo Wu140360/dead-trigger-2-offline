@@ -77,20 +77,4 @@
     } catch (ignore) {}
   }, true);
 
-  // ---- 3. Keep the right button for aiming ----
-  // Aiming is a right-button drag. Without this the browser shows the context menu, starts
-  // a text/selection drag or lets a mouse-gesture add-on react to the right button.
-  function stop(e) {
-    // Never swallow the event itself: Unity still needs the right-button press/release for
-    // aiming. Only the browser's default action is suppressed.
-    if (e.type === 'mousedown' || e.type === 'mouseup') {
-      if (e.button === 2 || e.button === 1) e.preventDefault();
-      return;
-    }
-    e.preventDefault();
-  }
-  ['contextmenu', 'auxclick', 'dragstart', 'selectstart', 'gesturestart'].forEach(function (type) {
-    window.addEventListener(type, stop, true);
-  });
 })();
-
