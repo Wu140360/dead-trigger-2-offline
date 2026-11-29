@@ -31,11 +31,55 @@ tools/build_package.py  按平台格式打包（config.json + game_files/）
 tools/make_config.py    生成 config.json（名称/封面/分类/标签）
 ```
 
-## 应用方式
+## 构建
 
-1. 解压原始游戏包，得到 `DeadTrigger2Offline/game/`。
-2. 把 `patch/game/*` 覆盖进去。
-3. `start.bat`（Windows）或 `./start.sh` 启动，浏览器打开 `http://127.0.0.1:8642/`。
+原始游戏包（约 480 MB）以 Release 资产的形式挂在标签 **`base`** 下，不打进仓库。
+
+**GitHub Actions（推荐）**：推送 `v*` 标签，或手动 Run workflow：
+
+```
+actions → package → Run workflow
+  ├─ 下载 base 里的 DeadTrigger2Offline.zip
+  ├─ 覆盖 patch/game/*（脚本 + index.html）
+  ├─ 生成画质变体 data/files/quality/q0..q3.bin
+  └─ 产出 死亡扳机2.zip 并挂到 Release
+```
+
+**本地构建**：
+
+```bash
+# 1) 解压原始包，得到 DeadTrigger2Offline/game
+# 2) 覆盖补丁
+cp patch/game/* DeadTrigger2Offline/game/
+python tools/make_quality_variants.py DeadTrigger2Offline/game
+# 3) 生成配置 + 打包
+python tools/make_config.py promo.png config.json
+python tools/build_package.py DeadTrigger2Offline/game config.json 死亡扳机2.zip
+```
+
+## 目录结构
+
+```
+patch/game/           覆盖到游戏 game/ 目录
+  index.html          入口页（脚本清单）
+  config.js           后台地址（?api= 可覆盖）
+  gate.js             登录令牌 + 客户端报错上报
+  net.js              云端请求桥接到 POST /api/route
+  mousefix.js         鼠标视角跳变修复
+  display.js          画质 / 抗锯齿 / 分辨率 / 帧率面板
+  quality.js          画质档位（4 档）
+  lazydata.js         原文件 + 画质 hook
+  server.js           浏览器端运行时（服务端兜底）
+tools/
+  build_package.py    打平台包（config.json + game_files/）
+  make_config.py      生成 config.json（名称/封面/分类/标签）
+  make_quality_variants.py  生成 4 个画质变体
+.github/workflows/package.yml   自动打包
+```
+
+## 分支约定
+
+`main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
 
 ## 三个功能怎么工作
 

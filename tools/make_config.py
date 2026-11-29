@@ -1,7 +1,7 @@
 """Generate config.json for the platform package (name, cover, category, tags).
 
-Usage:  python tools/make_config.py [cover.png]
-Writes config.json next to this repository root.
+Usage:  python tools/make_config.py [cover.png] [out.json]
+Writes config.json next to this repository root (or to out.json).
 """
 import base64
 import io
@@ -13,7 +13,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_COVER = os.path.join(ROOT, 'promo.png')
-OUT = os.path.join(ROOT, 'config.json')
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'config.json')
 
 NAME = '死亡扳机2'
 CATEGORY_ID = 3        # numeric, same shape as 真死神VS火影绊_H5游戏包

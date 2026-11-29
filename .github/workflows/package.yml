@@ -1,0 +1,65 @@
+name: package
+
+# 用仓库里的补丁 + Release 里的原始游戏包，打出一个可挂载的 H5 客户端包。
+# 触发：推送 v* 标签，或手动 Run workflow。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: '原始游戏包所在的 Release 标签'
+        default: 'base'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BASE_TAG: ${{ github.event.inputs.base_tag || 'base' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 依赖
+        run: pip install --quiet pillow
+
+      - name: 下载原始游戏包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p work
+          gh release download "$BASE_TAG" --repo "${{ github.repository }}" \
+             --pattern 'DeadTrigger2Offline.zip' --output work/base.zip
+          unzip -q work/base.zip -d work
+
+      - name: 覆盖补丁
+        run: |
+          GAME=work/DeadTrigger2Offline/game
+          cp patch/game/*.js "$GAME"/
+          cp patch/game/index.html "$GAME"/
+          python tools/make_quality_variants.py "$GAME"
+
+      - name: 生成 config.json
+        run: python tools/make_config.py promo.png work/config.json
+
+      - name: 打包
+        run: python tools/build_package.py work/DeadTrigger2Offline/game work/config.json "死亡扳机2.zip"
+
+      - name: 上传到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: 死亡扳机2.zip
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          body: |
+            自动构建的客户端包（原始游戏包 + patch/game 补丁）。
+
+            - 补丁：鼠标视角修复、画质/分辨率/帧率面板、服务端桥接
+            - 画质变体由 `tools/make_quality_variants.py` 现生成
