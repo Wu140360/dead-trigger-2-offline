@@ -19,3 +19,10 @@
 - 右键手势屏蔽（`contextmenu`/`auxclick` 等）——未实测
 
 这些代码仍保留在归档分支里，验证后可选择性合回。
+
+## feat/quality-settings（未合并，待实测）
+
+- 逆向 `globalgamemanagers`：发现 4 档画质（MFLow/MFHigh/MFMedium/MFUltraHigh），默认 `m_CurrentQuality=0`
+- 新增画质选择：预生成 4 个变体（只改 1 字节），lazydata 在读取时替换
+- 新增抗锯齿开关（WebGL 上下文 `antialias`，需重开页面）
+- 修复：分辨率缩放把 `movementX/Y` 也乘了倍数，指针锁定下视角灵敏度会随档位翻倍

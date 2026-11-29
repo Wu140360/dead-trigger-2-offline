@@ -12,7 +12,7 @@
 |---|---|---|
 | 鼠标视角跳变修复 | `mousefix.js` | 实测通过（Chromium 1174298） |
 | 分辨率 / 帧率面板 | `display.js` + `index.html` + `server.js` | 实测通过（1080P 渲染 1033×1080，30 帧上限生效，面板可开合） |
-| 加金币 | `cheats.js` + `server.js` | 实测通过（10 → 10,010，HUD 同步） |
+| 加金币 | 服务端后台 | 已移出客户端：金币由服务端管理后台发放 |
 
 不包含（曾尝试但不成熟，见 `archive/v1-v9-experiments` 分支）：游戏内“+”点击拦截、科技升级修复、
 H5 包格式调整、右键手势屏蔽。
@@ -86,3 +86,34 @@ python tools/build_package.py              # 生成 死亡扳机2.zip
 - 科技升级（`productionUpgrade`）在 stable 里仍是原版逻辑，升级后的表现待验证，相关改动在支线。
 
 游戏内容版权归 MADFINGER Games 所有，本仓库仅存放私人使用的修改。
+
+## 画质档位（feat/quality-settings 分支，待实测）
+
+游戏构建里烘焙了 4 档画质，默认停在最低档：
+
+| 序号 | 名称 | 阴影 | 纹理 | 骨骼 | 粒子预算 |
+|---|---|---|---|---|---|
+| 0 | MFLow | 关 | 半 | 2 | 4 |
+| 2 | MFMedium | 关 | 全 | 4 | 8 |
+| 1 | MFHigh | 开 | 全 | 4 | 16 |
+| 3 | MFUltraHigh | 开 | 全 | 4 | 64 |
+
+Unity 在启动时读一次 `globalgamemanagers` 的 `m_CurrentQuality`，之后不能热切换。所以：
+
+1. `tools/make_quality_variants.py` 生成 `data/files/quality/q0..q3.bin`（只改 1 个字节）
+2. `patch/game/quality.js` 读用户选择，暴露 `__dt2QualityUrl()`
+3. `patch/game/lazydata.js`（原文件 + 一处 hook）在读取时把 `globalgamemanagers` 换成对应变体
+4. `patch/game/display.js` 面板里选档位，提示「重开页面生效」
+
+抗锯齿是 WebGL 上下文属性，同样必须重开页面；`quality.js` 会在 Unity 创建上下文前接管 `getContext`。
+
+## 改脚本后一定要改版本号
+
+`index.html` 里每个脚本都带 `?v=...`。浏览器按完整 URL 缓存，**只改文件不改版本号，玩家拿到的还是旧脚本**。
+（画质补丁那次就因为覆盖 index.html 把版本号退回了旧值，导致登录失败。）
+
+改完 `patch/game/*.js` 后，把对应的 `?v=` 统一换成一个新值，例如：
+
+```html
+<script src="server.js?v=20261129b"></script>
+```

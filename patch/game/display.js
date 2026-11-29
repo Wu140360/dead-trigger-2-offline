@@ -1,7 +1,7 @@
 // Floating settings button for the Dead Trigger 2 WebGL build.
 //
 // One draggable button, hidden while a mission is running. Clicking it opens a small panel
-// with the render resolution, the frame-rate cap and a "add gold" action.
+// with the render quality, the render resolution and the frame-rate cap.
 //
 // Resolution: Unity sizes its render target from the canvas' CSS size. To render above the
 // window resolution the canvas gets a larger CSS size and is zoomed back down, and mouse
@@ -19,13 +19,17 @@
   var STORE_KEY = 'dt2_ui_v2';
   var RES = [['native', '原生'], ['auto', '自适应屏幕分辨率'], ['1080', '1080P'], ['1440', '2K'], ['2160', '4K']];
   var FPS = [['auto', '不限'], ['60', '60'], ['90', '90'], ['120', '120'], ['30', '30']];
+  // 构建里烘焙的 4 档（globalgamemanagers.m_QualitySettings 顺序）：0 MFLow / 1 MFHigh / 2 MFMedium / 3 MFUltraHigh
+  var QUALITY = [['0', '流畅'], ['2', '均衡'], ['1', '高'], ['3', '极高']];
 
-  var cfg = { res: 'native', fps: 'auto', x: null, y: null };
+  var cfg = { res: 'native', fps: 'auto', x: null, y: null, q: '0', msaa: false };
   try {
     var saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     if (saved) {
       if (saved.res) cfg.res = String(saved.res);
       if (saved.fps) cfg.fps = String(saved.fps);
+      if (saved.q) cfg.q = String(saved.q);
+      if (saved.msaa) cfg.msaa = !!saved.msaa;
       if (typeof saved.x === 'number') cfg.x = saved.x;
       if (typeof saved.y === 'number') cfg.y = saved.y;
     }
@@ -76,8 +80,9 @@
     var f = resolutionFactor();
     if (f === 1) return;
     if (e.target !== canvas) return;
-    ['clientX', 'clientY', 'pageX', 'pageY', 'offsetX', 'offsetY', 'x', 'y',
-      'movementX', 'movementY'].forEach(function (k) {
+    // movementX/Y 是指针锁定下的原始设备位移，跟 CSS zoom 无关；一起缩放会让视角灵敏度
+    // 随分辨率倍数翻倍（4K 档下明显偏快），所以这里只处理绝对坐标。
+    ['clientX', 'clientY', 'pageX', 'pageY', 'offsetX', 'offsetY', 'x', 'y'].forEach(function (k) {
       try {
         var v = e[k];
         if (typeof v === 'number' && v) {
@@ -153,7 +158,7 @@
     'opacity:.72;transition:opacity .15s}',
     '#dt2-fab:hover{opacity:1}',
     '#dt2-fab.dragging{cursor:grabbing;opacity:1}',
-    '#dt2-panel{position:fixed;z-index:41;width:252px;padding:14px 16px 16px;display:none;',
+    '#dt2-panel{position:fixed;z-index:41;width:264px;padding:14px 16px 16px;display:none;',
     'background:linear-gradient(180deg,rgba(18,20,22,.97),rgba(8,9,10,.97));',
     'border:1px solid rgba(214,178,92,.45);border-radius:5px;color:#e6e6e6;',
     'font:13px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.6)}',
@@ -164,10 +169,6 @@
     '#dt2-panel button:hover{background:rgba(214,178,92,.22)}',
     '#dt2-panel button.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
     '#dt2-panel .note{color:#8b949b;font-size:11px;margin-top:2px}',
-    '#dt2-gold{width:100%;padding:8px;margin-top:2px;border-radius:3px;cursor:pointer;',
-    'border:1px solid rgba(224,191,112,.65);background:linear-gradient(180deg,#e8c76a,#c8a24a);',
-    'color:#241a06;font:600 13px/1.2 "Microsoft YaHei",sans-serif}',
-    '#dt2-gold:hover{filter:brightness(1.08)}',
     '#dt2-toast{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:60;',
     'padding:10px 20px;border-radius:3px;background:rgba(0,0,0,.8);color:#f2e2b8;border:1px solid rgba(224,191,112,.5);',
     'font:14px/1.2 "Microsoft YaHei",sans-serif;opacity:0;transition:opacity .2s;pointer-events:none}'
@@ -182,10 +183,12 @@
   var panel = document.createElement('div');
   panel.id = 'dt2-panel';
   panel.innerHTML =
-    '<h4>分辨率</h4><div class="row" data-group="res"></div>' +
+    '<h4>画质</h4><div class="row" data-group="q"></div>' +
+    '<div class="row" style="margin-top:-8px"><button id="dt2-msaa" style="flex:1">抗锯齿：关</button></div>' +
+    '<div class="note" id="dt2-qnote">画质 / 抗锯齿在重开页面后生效</div>' +
+    '<h4 style="margin-top:12px">分辨率</h4><div class="row" data-group="res"></div>' +
     '<h4>帧率上限</h4><div class="row" data-group="fps"></div>' +
-    '<div class="note" id="dt2-label">--</div>' +
-    '<div class="row" style="margin-top:12px;margin-bottom:0"><button id="dt2-gold">＋ 10,000 金币</button></div>';
+    '<div class="note" id="dt2-label">--</div>';
 
   var toast = document.createElement('div');
   toast.id = 'dt2-toast';
@@ -204,6 +207,10 @@
         cfg[group] = o[0];
         save();
         markActive();
+        if (group === 'q') {
+          try { localStorage.setItem('dt2_quality', o[0]); } catch (err) {}
+          showToast('画质：' + o[1] + '（重开页面生效）');
+        }
         if (group === 'res') applyResolution();
         updateLabel();
       };
@@ -212,7 +219,7 @@
   }
 
   function markActive() {
-    ['res', 'fps'].forEach(function (g) {
+    ['res', 'fps', 'q'].forEach(function (g) {
       var nodes = panel.querySelectorAll('[data-group="' + g + '"] button');
       for (var i = 0; i < nodes.length; i++) {
         nodes[i].className = nodes[i].dataset.value === cfg[g] ? 'on' : '';
@@ -238,9 +245,16 @@
   }
   window.DT2Toast = showToast;
 
-  panel.querySelector('#dt2-gold').onclick = function (e) {
+  var msaaBtn = panel.querySelector('#dt2-msaa');
+  function paintMsaa() { msaaBtn.textContent = '抗锯齿：' + (cfg.msaa ? '开' : '关'); }
+  paintMsaa();
+  msaaBtn.onclick = function (e) {
     e.stopPropagation();
-    if (window.DT2Gold) window.DT2Gold.add();
+    cfg.msaa = !cfg.msaa;
+    save();
+    paintMsaa();
+    try { localStorage.setItem('dt2_msaa', cfg.msaa ? '1' : '0'); } catch (err) {}
+    showToast('抗锯齿：' + (cfg.msaa ? '开' : '关') + '（重开页面生效）');
   };
 
   // ---------------------------------------------------------------- show / hide
@@ -288,7 +302,7 @@
     var r = fab.getBoundingClientRect();
     var w = windowSize();
     var pw = panel.offsetWidth || 252;
-    var ph = panel.offsetHeight || 220;
+    var ph = panel.offsetHeight || 330;
     var x = r.left - pw - 10;
     if (x < 8) x = Math.min(w.w - pw - 8, r.right + 10);
     var y = r.top + r.height / 2 - ph / 2;
@@ -349,6 +363,7 @@
     positionPanel();
   });
 
+  addOption('q', QUALITY);
   addOption('res', RES);
   addOption('fps', FPS);
   markActive();
