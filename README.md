@@ -117,3 +117,15 @@ Unity 在启动时读一次 `globalgamemanagers` 的 `m_CurrentQuality`，之后
 ```html
 <script src="server.js?v=20261129b"></script>
 ```
+
+## 补丁包含的桥接脚本
+
+`patch/game/` 里除了三个功能脚本，还带上了连服务器必需的三件套（复制自 `dt2-lan-server/client/`）：
+
+| 文件 | 作用 |
+|---|---|
+| `config.js` | 后台地址（`?api=http://...` 可覆盖） |
+| `gate.js` | 登录令牌、客户端报错上报 |
+| `net.js` | 把所有云端请求桥接到 `POST /api/route` |
+
+少了 `gate.js` 客户端拿不到 token，`/api/route` 会 401，游戏里表现为「Facebook 登录失败」。
