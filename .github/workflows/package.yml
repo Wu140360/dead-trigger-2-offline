@@ -31,12 +31,16 @@ jobs:
         run: pip install --quiet pillow
 
       - name: 下载原始游戏包
+        # 原始包约 457 MB，直传会被 GitHub 断流，所以拆成 80 MB 的分片挂在同一个 Release 里，
+        # 这里按名字顺序拼回去再解压。
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p work
+          mkdir -p work/parts
           gh release download "$BASE_TAG" --repo "${{ github.repository }}" \
-             --pattern 'DeadTrigger2Offline.zip' --output work/base.zip
+             --pattern 'base.zip.part-*' --dir work/parts
+          cat work/parts/base.zip.part-* > work/base.zip
+          ls -lh work/base.zip
           unzip -q work/base.zip -d work
 
       - name: 覆盖补丁
