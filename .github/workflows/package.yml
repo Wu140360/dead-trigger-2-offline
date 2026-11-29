@@ -54,12 +54,12 @@ jobs:
         run: python tools/make_config.py promo.png work/config.json
 
       - name: 打包
-        run: python tools/build_package.py work/DeadTrigger2Offline/game work/config.json "死亡扳机2.zip"
+        run: python tools/build_package.py work/DeadTrigger2Offline/game work/config.json dead-trigger-2-h5.zip
 
       - name: 上传到 Release
         uses: softprops/action-gh-release@v2
         with:
-          files: 死亡扳机2.zip
+          files: dead-trigger-2-h5.zip
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
           name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
           body: |
