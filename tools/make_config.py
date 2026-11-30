@@ -17,7 +17,7 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'config.json')
 
 NAME = '死亡扳机2'
 CATEGORY_ID = 3        # numeric, same shape as 真死神VS火影绊_H5游戏包
-TAGS = '射击,僵尸'       # 游戏类型标签
+TAGS = '射击'       # 游戏类型标签
 GAME_TYPE = 'H5'       # required by the platform to launch it as a web game
 
 
