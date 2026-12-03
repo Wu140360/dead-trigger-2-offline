@@ -23,8 +23,9 @@
   var QUALITY = [['0', '流畅'], ['2', '均衡'], ['1', '高'], ['3', '极高']];
   // 操控方式：auto 看设备有没有触摸点
   var INPUT = [['auto', '自动'], ['mouse', '键鼠'], ['touch', '触屏']];
+  var STICK = [['float', '浮动'], ['fixed', '固定']];
 
-  var cfg = { res: 'native', fps: 'auto', x: null, y: null, q: '0', msaa: false, input: 'auto' };
+  var cfg = { res: 'native', fps: 'auto', x: null, y: null, q: '0', msaa: false, input: 'auto', stick: 'float' };
   try {
     var saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     if (saved) {
@@ -161,11 +162,16 @@
     'opacity:.72;transition:opacity .15s}',
     '#dt2-fab:hover{opacity:1}',
     '#dt2-fab.dragging{cursor:grabbing;opacity:1}',
-    '#dt2-panel{position:fixed;z-index:41;width:264px;padding:14px 16px 16px;display:none;',
+    '#dt2-panel{position:fixed;z-index:41;width:264px;max-height:76vh;overflow-y:auto;padding:12px 16px 14px;display:none;',
+    'scrollbar-width:thin}',
     'background:linear-gradient(180deg,rgba(18,20,22,.97),rgba(8,9,10,.97));',
     'border:1px solid rgba(214,178,92,.45);border-radius:5px;color:#e6e6e6;',
     'font:13px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.6)}',
     '#dt2-panel h4{margin:0 0 8px;font-size:12px;font-weight:600;color:#d6b25c;letter-spacing:1px}',
+    '#dt2-panel .tabs{display:flex;gap:6px;margin-bottom:12px}',
+    '#dt2-panel .tabs button{flex:1;padding:6px 0;border-radius:3px;border:1px solid rgba(255,255,255,.18);',
+    'background:rgba(255,255,255,.05);color:#cfc7b4;font:12px inherit;cursor:pointer}',
+    '#dt2-panel .tabs button.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
     '#dt2-panel .row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}',
     '#dt2-panel button{flex:1 0 auto;min-width:46px;padding:5px 8px;border-radius:3px;cursor:pointer;',
     'border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);color:#dcdcdc;font:12px/1.2 inherit}',
@@ -186,16 +192,25 @@
   var panel = document.createElement('div');
   panel.id = 'dt2-panel';
   panel.innerHTML =
-    '<h4>画质</h4><div class="row" data-group="q"></div>' +
-    '<div class="row" style="margin-top:-8px"><button id="dt2-msaa" style="flex:1">抗锯齿：关</button></div>' +
-    '<div class="note" id="dt2-qnote">画质 / 抗锯齿在重开页面后生效</div>' +
-    '<h4 style="margin-top:12px">操控</h4><div class="row" data-group="input"></div>' +
-    '<div class="note" id="dt2-inote">触屏模式会关闭浏览器手势</div>' +
-    '<h4 style="margin-top:12px">分辨率</h4><div class="row" data-group="res"></div>' +
-    '<h4>帧率上限</h4><div class="row" data-group="fps"></div>' +
-    '<div class="note" id="dt2-label">--</div>' +
-    '<div class="row" style="margin-top:10px;margin-bottom:0"><button id="dt2-fs" style="flex:1">全屏</button></div>';
-
+    '<div class="tabs">' +
+      '<button data-tab="video" class="on">画面</button>' +
+      '<button data-tab="input">操作</button>' +
+    '</div>' +
+    '<div data-pane="video">' +
+      '<h4>画质</h4><div class="row" data-group="q"></div>' +
+      '<div class="row" style="margin-top:-8px"><button id="dt2-msaa" style="flex:1">抗锯齿：关</button></div>' +
+      '<div class="note">画质 / 抗锯齿在重开页面后生效</div>' +
+      '<h4 style="margin-top:10px">分辨率</h4><div class="row" data-group="res"></div>' +
+      '<h4>帧率上限</h4><div class="row" data-group="fps"></div>' +
+      '<div class="row" style="margin-top:10px;margin-bottom:0"><button id="dt2-fs" style="flex:1">全屏</button></div>' +
+    '</div>' +
+    '<div data-pane="input" style="display:none">' +
+      '<h4>操控方式</h4><div class="row" data-group="input"></div>' +
+      '<h4 style="margin-top:10px">摇杆样式</h4><div class="row" data-group="stick"></div>' +
+      '<div class="row" style="margin-top:10px"><button id="dt2-custom" style="flex:1">自定义按键位置</button></div>' +
+      '<div class="note">进入后可拖动开火/瞄准/换弹按钮，完成后点「完成」</div>' +
+    '</div>' +
+    '<div class="note" id="dt2-label">--</div>';
   var toast = document.createElement('div');
   toast.id = 'dt2-toast';
   document.body.appendChild(fab);
@@ -218,6 +233,10 @@
           showToast('画质：' + o[1] + '（重开页面生效）');
         }
         if (group === 'res') applyResolution();
+        if (group === 'stick' && window.DT2Input && window.DT2Input.setStick) {
+          window.DT2Input.setStick(o[0]);
+          showToast('摇杆：' + o[1]);
+        }
         if (group === 'input' && window.DT2Input) {
           window.DT2Input.set(o[0]);
           showToast('操控：' + o[1]);
@@ -229,7 +248,7 @@
   }
 
   function markActive() {
-    ['res', 'fps', 'q', 'input'].forEach(function (g) {
+    ['res', 'fps', 'q', 'input', 'stick'].forEach(function (g) {
       var nodes = panel.querySelectorAll('[data-group="' + g + '"] button');
       for (var i = 0; i < nodes.length; i++) {
         nodes[i].className = nodes[i].dataset.value === cfg[g] ? 'on' : '';
@@ -254,6 +273,32 @@
     toastTimer = setTimeout(function () { toast.style.opacity = '0'; }, 1800);
   }
   window.DT2Toast = showToast;
+
+  panel.querySelectorAll('.tabs button').forEach(function (b) {
+    b.onclick = function (e) {
+      e.stopPropagation();
+      var tab = b.dataset.tab;
+      panel.querySelectorAll('.tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      panel.querySelectorAll('[data-pane]').forEach(function (p) {
+        p.style.display = p.dataset.pane === tab ? 'block' : 'none';
+      });
+      positionPanel();
+    };
+  });
+
+  var customBtn = panel.querySelector('#dt2-custom');
+  function paintCustom(on) {
+    customBtn.textContent = on ? '完成（退出编辑）' : '自定义按键位置';
+  }
+  customBtn.onclick = function (e) {
+    e.stopPropagation();
+    if (!window.DT2Input || !window.DT2Input.customize) { showToast('当前不是触屏模式'); return; }
+    var on = !customBtn.dataset.on;
+    customBtn.dataset.on = on ? '1' : '';
+    window.DT2Input.customize(on);
+    paintCustom(!!on);
+    if (on) closePanel();
+  };
 
   var fsBtn = panel.querySelector('#dt2-fs');
   function paintFs() {
@@ -402,7 +447,9 @@
   addOption('q', QUALITY);
   // 首次打开时，若 localStorage 还没有选择，跟随 touch.js 的自动判断
   if (window.DT2Input && !localStorage.getItem('dt2_input')) cfg.input = window.DT2Input.mode() === 'touch' ? 'auto' : 'mouse';
+  if (window.DT2Input && window.DT2Input.stick) cfg.stick = window.DT2Input.stick();
   addOption('input', INPUT);
+  addOption('stick', STICK);
   addOption('res', RES);
   addOption('fps', FPS);
   markActive();

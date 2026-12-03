@@ -10,6 +10,10 @@
   'use strict';
   var KEY = 'dt2_input';
   var SENS = 1.25;
+  var STICK_KEY = 'dt2_stick';
+  var BTN_KEY = 'dt2_buttons';
+  function stickStyle() { try { return localStorage.getItem(STICK_KEY) || 'float'; } catch (e) { return 'float'; } }
+  function savedButtons() { try { return JSON.parse(localStorage.getItem(BTN_KEY) || '{}') || {}; } catch (e) { return {}; } }
   var DEADZONE = 0.22;
   var DRAG_ON = 10;
   var POLL_MS = 1500;
@@ -109,6 +113,10 @@
     '#dt2-pad.on{display:block}',
     '#dt2-stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;',
     'border:2px solid rgba(214,178,92,.45);background:rgba(0,0,0,.18);display:none}',
+    '#dt2-stick.fixed{display:block;left:112px;bottom:118px;top:auto;opacity:.55}',
+    '#dt2-pad.editing .btn{border-style:dashed;border-color:#7fd}',
+    '#dt2-pad .tip{position:absolute;left:0;right:0;top:50%;text-align:center;color:#7fd;font-size:13px;display:none}',
+    '#dt2-pad.editing .tip{display:block}',
     '#dt2-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;',
     'background:rgba(214,178,92,.55);border:1px solid rgba(255,255,255,.5)}',
     '#dt2-pad .btn{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;',
@@ -131,6 +139,9 @@
     stick.appendChild(knob); pad.appendChild(stick);
     var fire = mkBtn('dt2-fire', '开火'), aim = mkBtn('dt2-aim', '瞄准'), reload = mkBtn('dt2-reload', '换弹');
     [fire, aim, reload].forEach(function (b) { pad.appendChild(b); });
+    applyButtonLayout();
+    el('div', 'tip', pad).textContent = '拖动按钮调整位置，完成后回到面板点「完成」';
+    bindLayoutDrag(fire); bindLayoutDrag(aim); bindLayoutDrag(reload);
     document.body.appendChild(pad);
     bindHold(fire, 0);
     bindHold(aim, 2);
@@ -141,6 +152,51 @@
       setTimeout(function () { setKey('KeyR', false); reload.classList.remove('active'); }, 120);
     }, { passive: false });
   }
+  function applyButtonLayout() {
+    var saved = savedButtons();
+    ['dt2-fire', 'dt2-aim', 'dt2-reload'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el || !saved[id]) return;
+      el.style.left = saved[id].x + 'px';
+      el.style.top = saved[id].y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+    });
+  }
+
+  // 编辑模式下拖动按钮
+  function bindLayoutDrag(btn) {
+    var drag = null;
+    btn.addEventListener('touchstart', function (e) {
+      if (!pad.classList.contains('editing')) return;
+      e.preventDefault(); e.stopPropagation();
+      var t = e.changedTouches[0], r = btn.getBoundingClientRect();
+      drag = { id: t.identifier, ox: t.clientX - r.left, oy: t.clientY - r.top };
+    }, { passive: false });
+    btn.addEventListener('touchmove', function (e) {
+      if (!drag) return;
+      e.preventDefault(); e.stopPropagation();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier !== drag.id) continue;
+        var x = Math.max(4, Math.min(window.innerWidth - 60, t.clientX - drag.ox));
+        var y = Math.max(4, Math.min(window.innerHeight - 60, t.clientY - drag.oy));
+        btn.style.left = x + 'px'; btn.style.top = y + 'px';
+        btn.style.right = 'auto'; btn.style.bottom = 'auto';
+      }
+    }, { passive: false });
+    ['touchend', 'touchcancel'].forEach(function (type) {
+      btn.addEventListener(type, function (e) {
+        if (!drag) return;
+        e.stopPropagation();
+        drag = null;
+        var saved = savedButtons();
+        saved[btn.id] = { x: parseInt(btn.style.left, 10) || 0, y: parseInt(btn.style.top, 10) || 0 };
+        try { localStorage.setItem(BTN_KEY, JSON.stringify(saved)); } catch (err) {}
+      }, { passive: true });
+    });
+  }
+
   function mkBtn(id, text) {
     var b = document.createElement('div');
     b.className = 'btn'; b.id = id; b.textContent = text;
@@ -287,7 +343,10 @@
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i], a = active[t.identifier];
       if (!a) continue;
-      if (a.role === 'stick') { hideStick(); releaseAll(); }
+      if (a.role === 'stick') {
+        hideStick(); releaseAll();
+        if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }   // 左上角暂停键等
+      }
       else if (a.role === 'look') { if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); } }
       else {
         e.preventDefault();
@@ -313,6 +372,11 @@
 
   function showStick(x, y) {
     if (!stick) return;
+    if (stickStyle() === 'fixed') {           // 固定摇杆：位置不动，只回中
+      stick.classList.add('fixed');
+      knob.style.transform = 'translate(0,0)';
+      return;
+    }
     stick.style.display = 'block';
     stick.style.left = x + 'px';
     stick.style.top = y + 'px';
@@ -320,11 +384,20 @@
   }
   function hideStick() {
     if (!stick) return;
-    stick.style.display = 'none';
     knob.style.transform = 'translate(0,0)';
+    if (stickStyle() === 'fixed') return;     // 固定样式常驻
+    stick.style.display = 'none';
+  }
+  function stickCenter() {
+    if (stickStyle() === 'fixed' && stick) {
+      var r = stick.getBoundingClientRect();
+      if (r.width) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    return null;
   }
   function moveStick(a) {
-    var R = 60, dx = a.x - a.x0, dy = a.y - a.y0;
+    var c = stickCenter(), R = 60;
+    var dx = a.x - (c ? c.x : a.x0), dy = a.y - (c ? c.y : a.y0);
     var len = Math.sqrt(dx * dx + dy * dy), k = len > R ? R / len : 1;
     var sx = dx * k, sy = dy * k;
     knob.style.transform = 'translate(' + sx + 'px,' + sy + 'px)';
@@ -344,6 +417,7 @@
     document.documentElement.classList.toggle('dt2-mouse', !touch);
     if (touch) {
       buildPad();
+      refreshStickStyle();
       document.addEventListener('touchstart', onStart, { capture: true, passive: true });
       document.addEventListener('touchmove', onMove, { capture: true, passive: false });
       document.addEventListener('touchend', onEnd, { capture: true, passive: false });
@@ -356,8 +430,24 @@
     console.log('[touch] mode = ' + m + (hasTouch() ? ' (device has touch)' : ' (no touch points)'));
   }
 
+  function refreshStickStyle() {
+    if (!stick) return;
+    stick.classList.toggle('fixed', stickStyle() === 'fixed');
+    if (stickStyle() !== 'fixed') stick.style.display = 'none';
+  }
+
   window.DT2Input = {
     mode: mode,
+    stick: stickStyle,
+    setStick: function (v) {
+      try { localStorage.setItem(STICK_KEY, v); } catch (e) {}
+      refreshStickStyle();
+    },
+    customize: function (on) {
+      if (!pad) return;
+      pad.classList.toggle('editing', !!on);
+      if (on) { pad.classList.add('on'); refreshStickStyle(); }
+    },
     hasTouch: hasTouch,
     inMission: function () { return inMission; },
     set: function (v) { try { localStorage.setItem(KEY, v); } catch (e) {} location.reload(); },
