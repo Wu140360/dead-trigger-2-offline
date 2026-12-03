@@ -21,63 +21,73 @@ H5 包格式调整、右键手势屏蔽。
 ## 目录结构
 
 ```
-patch/game/           覆盖到游戏 game/ 目录
-  index.html          入口页：canvas 容器 + 挂载三个脚本
-  mousefix.js         Pointer Lock 原始位移 + 异常位移过滤
-  display.js          可拖动悬浮按钮 + 分辨率/帧率面板（关卡内自动隐藏）
-  cheats.js           加金币动作（供面板调用）
-  server.js           离线服务端 + DT2Cheat.gold() + 任务状态标记
-patch/README.txt      随游戏分发的说明
-tools/build_package.py  按平台格式打包（config.json + game_files/）
-tools/make_config.py    生成 config.json（名称/封面/分类/标签）
-```
+patch/game/            覆盖到游戏 game/ 目录
+  # 桥接（连服务器必需）
+  config.js            后台地址（?api= 可覆盖）
+  gate.js              登录令牌 + 客户端报错上报
+  net.js               云端请求桥接到 POST /api/route
+  server.js            浏览器端运行时（服务端兜底）
 
-## 构建
+  # 界面框架
+  ui.js                面板外壳 + 标准设置接口（DT2UI.section）
+  display.js           画面：分辨率 / 帧率 / 画质 / 抗锯齿 / 全屏
+  controls.js          操作：操控方式 / 摇杆样式 / 按键位置
 
-原始游戏包（约 480 MB）以 Release 资产的形式挂在标签 **`base`** 下，不打进仓库。
+  # 输入与画质
+  mousefix.js          鼠标视角跳变修复
+  touch.js             触屏手势：虚拟摇杆 / 视角 / 动作按钮 / 模拟点击
+  quality.js           画质档位（4 档，启动前替换 globalgamemanagers）
+  lazydata.js          原文件 + 画质 hook
 
-**GitHub Actions（推荐）**：推送 `v*` 标签，或手动 Run workflow：
+  index.html           入口页（脚本顺序：桥接 → UnityLoader → 画质 → UI → 功能）
 
-```
-actions → package → Run workflow
-  ├─ 下载 base 里的 DeadTrigger2Offline.zip
-  ├─ 覆盖 patch/game/*（脚本 + index.html）
-  ├─ 生成画质变体 data/files/quality/q0..q3.bin
-  └─ 产出 死亡扳机2.zip 并挂到 Release
-```
-
-**本地构建**：
-
-```bash
-# 1) 解压原始包，得到 DeadTrigger2Offline/game
-# 2) 覆盖补丁
-cp patch/game/* DeadTrigger2Offline/game/
-python tools/make_quality_variants.py DeadTrigger2Offline/game
-# 3) 生成配置 + 打包
-python tools/make_config.py promo.png config.json
-python tools/build_package.py DeadTrigger2Offline/game config.json 死亡扳机2.zip
-```
-
-## 目录结构
-
-```
-patch/game/           覆盖到游戏 game/ 目录
-  index.html          入口页（脚本清单）
-  config.js           后台地址（?api= 可覆盖）
-  gate.js             登录令牌 + 客户端报错上报
-  net.js              云端请求桥接到 POST /api/route
-  mousefix.js         鼠标视角跳变修复
-  display.js          画质 / 抗锯齿 / 分辨率 / 帧率 / 操控模式面板
-  touch.js            触屏模式：关手势、触摸坐标随分辨率缩放
-  quality.js          画质档位（4 档）
-  lazydata.js         原文件 + 画质 hook
-  server.js           浏览器端运行时（服务端兜底）
 tools/
-  build_package.py    打平台包（config.json + game_files/）
-  make_config.py      生成 config.json（名称/封面/分类/标签）
+  build_package.py     打平台包（config.json + game_files/）
+  make_config.py       生成 config.json（名称/封面/分类/标签）
   make_quality_variants.py  生成 4 个画质变体
 .github/workflows/package.yml   自动打包
 ```
+
+## 设置面板的接口规范
+
+面板本身只认「页签 → 设置项」，功能模块不碰 DOM，只注册数据：
+
+```js
+DT2UI.section({
+  id: 'video',            // 页签唯一标识
+  title: '画面',           // 页签文字
+  items: [
+    // 分段选择（画质/分辨率/帧率这类）
+    { id: 'res', type: 'segmented', title: '分辨率',
+      options: [['native','原生'], ['1080','1080P']],
+      value: function () { return cfg.res; },      // 读取当前值
+      onSelect: function (v) { cfg.res = v; applyResolution(); },
+      note: '重开页面后生效' },                     // 可选：说明文字
+
+    // 开关（返回 true/false）
+    { id: 'msaa', type: 'toggle', title: '抗锯齿',
+      value: function () { return cfg.msaa; },
+      onToggle: function (on) { cfg.msaa = on; } },
+
+    // 普通按钮
+    { id: 'fs', type: 'button', text: '全屏', onClick: function () { toggleFullscreen(); } },
+
+    // 只读状态行（domId 便于定时更新内容）
+    { id: 'status', type: 'note', domId: 'dt2-status', text: function () { return '当前帧率：--'; } },
+  ],
+});
+```
+
+约束：
+
+- 面板宽度固定 264px、最大高度 76vh、可滚动，所以**每个设置项自己不要超过一行按钮**
+- `value()` 必须同步返回，不要在里发请求
+- 点击后默认整块重渲染；如果需要保留滚动位置或特殊处理，把 `refresh` 设为 `false` 自己处理
+- 战斗状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
+
+## 分支约定
+
+`main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
 
 ## 分支约定
 

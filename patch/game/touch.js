@@ -16,7 +16,6 @@
   function savedButtons() { try { return JSON.parse(localStorage.getItem(BTN_KEY) || '{}') || {}; } catch (e) { return {}; } }
   var DEADZONE = 0.22;
   var DRAG_ON = 10;
-  var POLL_MS = 1500;
 
   function hasTouch() {
     return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window ||
@@ -30,27 +29,13 @@
   }
 
   // ---------------------------------------------------------------- 战斗状态
-  var inMission = false, lastPoll = 0;
+  // 状态由 ui.js 统一轮询（GET /api/game/state），这里只接收通知
+  var inMission = false;
 
-  function poll() {
-    if (mode() !== 'touch') return;
-    var now = Date.now();
-    if (now - lastPoll < POLL_MS) return;
-    lastPoll = now;
-    var token = '';
-    try { token = localStorage.getItem('dt2_token') || ''; } catch (e) {}
-    if (!token) return;
-    fetch('/api/game/state', { headers: { 'X-DT2-Token': token } })
-      .then(function (r) { return r.json(); })
-      .then(function (s) {
-        var was = inMission;
-        inMission = !!s.inMission;
-        if (was !== inMission) {
-          padVisible(inMission);
-          console.log('[touch] inMission = ' + inMission);
-        }
-      })
-      .catch(function () {});
+  function onMissionChange(v) {
+    inMission = !!v;
+    padVisible(inMission);
+    console.log('[touch] inMission = ' + inMission);
   }
 
   // ---------------------------------------------------------------- 合成输入
@@ -425,8 +410,7 @@
       document.addEventListener('touchmove', onMove, { capture: true, passive: false });
       document.addEventListener('touchend', onEnd, { capture: true, passive: false });
       document.addEventListener('touchcancel', onEnd, { capture: true, passive: true });
-      poll();
-      setInterval(poll, POLL_MS);
+      if (window.DT2UI && window.DT2UI.inMission) inMission = window.DT2UI.inMission();
     } else if (pad) {
       padVisible(false);
     }
@@ -453,6 +437,7 @@
     },
     hasTouch: hasTouch,
     inMission: function () { return inMission; },
+    onMissionChange: onMissionChange,
     set: function (v) { try { localStorage.setItem(KEY, v); } catch (e) {} location.reload(); },
   };
 
