@@ -167,29 +167,51 @@
   }
 
   // ---------------------------------------------------------------- 手势（多点）
-  var active = {};   // touchId -> { role, x0, y0, x, y, dragged }
+  // 关卡内：stick / look；关卡外：ui（拖拽=地图平移，双指=缩放，轻点=点击）
+  var active = {};
+  var uiDrag = null;      // { id, x, y, moved, downSent }
+  var pinch = null;       // { dist, midX, midY }
 
-  function onStart(e) {
-    if (mode() !== 'touch' || !inMission) return;      // 关卡外全部放行
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      if (e.target && e.target.classList && e.target.classList.contains('btn')) continue;
-      if (active[t.identifier]) continue;
-      // 一个摇杆 + 一个视角，互不抢占
-      var role = t.clientX < window.innerWidth * 0.45 ? 'stick' : 'look';
-      if (role === 'stick' && hasRole('stick')) continue;
-      if (role === 'look' && hasRole('look')) continue;
-      active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false };
-      if (role === 'stick') showStick(t.clientX, t.clientY);
-    }
-  }
   function hasRole(role) {
     for (var k in active) if (active[k].role === role) return true;
     return false;
   }
 
+  function onStart(e) {
+    if (mode() !== 'touch') return;
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (e.target && e.target.classList && e.target.classList.contains('btn')) continue;
+      if (active[t.identifier]) continue;
+      if (!inMission) {
+        active[t.identifier] = { role: 'ui', x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false };
+        continue;
+      }
+      var role = t.clientX < window.innerWidth * 0.45 ? 'stick' : 'look';
+      if (hasRole(role)) continue;
+      active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false };
+      if (role === 'stick') showStick(t.clientX, t.clientY);
+    }
+    // 关卡外：两根手指进入缩放模式
+    if (!inMission && countRole('ui') >= 2) startPinch(e);
+  }
+
+  function countRole(role) {
+    var n = 0;
+    for (var k in active) if (active[k].role === role) n++;
+    return n;
+  }
+  function uiTouches(e) {
+    var out = [];
+    for (var i = 0; i < e.touches.length; i++) {
+      var t = e.touches[i];
+      if (active[t.identifier] && active[t.identifier].role === 'ui') out.push(t);
+    }
+    return out;
+  }
+
   function onMove(e) {
-    if (mode() !== 'touch' || !inMission) return;
+    if (mode() !== 'touch') return;
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i], a = active[t.identifier];
       if (!a) continue;
@@ -200,9 +222,51 @@
       }
       e.preventDefault();
       a.x = t.clientX; a.y = t.clientY;
-      if (a.role === 'stick') moveStick(a);
-      else lookEvent(dx * SENS, dy * SENS);
+      if (a.role === 'stick') { moveStick(a); continue; }
+      if (a.role === 'look') { lookEvent(dx * SENS, dy * SENS); continue; }
+      // ui：地图平移 / 缩放
+      if (pinch) { updatePinch(e); continue; }
+      if (!uiDrag || uiDrag.id !== t.identifier) {
+        uiDrag = { id: t.identifier, x: a.x0, y: a.y0, downSent: false };
+        moveMouse(a.x0, a.y0);
+        mouseButton(0, true, a.x0, a.y0);
+        uiDrag.downSent = true;
+      }
+      mouseMoveRaw(t.clientX, t.clientY);
     }
+  }
+
+  function mouseMoveRaw(x, y) {
+    var canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    mx = x; my = y;
+    var e = new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(e);
+  }
+
+  function startPinch(e) {
+    var ts = uiTouches(e);
+    if (ts.length < 2) return;
+    if (uiDrag && uiDrag.downSent) { mouseButton(0, false, uiDrag.x, uiDrag.y); uiDrag = null; }
+    pinch = { dist: touchDist(ts), x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2 };
+  }
+  function updatePinch(e) {
+    var ts = uiTouches(e);
+    if (ts.length < 2) return;
+    var d = touchDist(ts);
+    var delta = (pinch.dist - d) * 1.2;      // 手指张开 = 放大 = 滚轮向上（负 deltaY）
+    if (Math.abs(delta) > 0.5) wheel(delta, (ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2);
+    pinch.dist = d;
+  }
+  function touchDist(ts) {
+    var dx = ts[0].clientX - ts[1].clientX, dy = ts[0].clientY - ts[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function wheel(deltaY, x, y) {
+    var canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    var e = new WheelEvent('wheel', { deltaY: deltaY, deltaMode: 0, clientX: x, clientY: y, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(e);
   }
 
   function onEnd(e) {
@@ -211,9 +275,19 @@
       var t = e.changedTouches[i], a = active[t.identifier];
       if (!a) continue;
       if (a.role === 'stick') { hideStick(); releaseAll(); }
-      else if (inMission && !a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
+      else if (a.role === 'look') { if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); } }
+      else {
+        e.preventDefault();
+        if (uiDrag && uiDrag.id === t.identifier) {
+          if (uiDrag.downSent) mouseButton(0, false, t.clientX, t.clientY);
+          uiDrag = null;
+        } else if (!a.dragged) {
+          tap(a.x0, a.y0);
+        }
+      }
       delete active[t.identifier];
     }
+    if (countRole('ui') < 2) pinch = null;
   }
 
   function tap(x, y) {
