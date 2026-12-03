@@ -163,7 +163,7 @@
     '#dt2-fab:hover{opacity:1}',
     '#dt2-fab.dragging{cursor:grabbing;opacity:1}',
     '#dt2-panel{position:fixed;z-index:41;width:264px;max-height:76vh;overflow-y:auto;padding:12px 16px 14px;display:none;',
-    'scrollbar-width:thin}',
+    'scrollbar-width:thin;',
     'background:linear-gradient(180deg,rgba(18,20,22,.97),rgba(8,9,10,.97));',
     'border:1px solid rgba(214,178,92,.45);border-radius:5px;color:#e6e6e6;',
     'font:13px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.6)}',
