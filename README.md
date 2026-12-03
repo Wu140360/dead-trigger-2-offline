@@ -1,22 +1,20 @@
 # Dead Trigger 2 — 离线 WebGL 增强补丁
 
-在 [cvan/DT2](https://github.com/cvan/DT2) 那套离线版（Unity 5 + Emscripten，无服务器、无 Facebook 登录）之上，
-补三个页面级功能。**仓库里不放游戏本体**（约 880 MB），只放改动过的脚本、打包工具和文档。
+在 [cvan/DT2](https://github.com/cvan/DT2) 那套离线版（Unity 5 + Emscripten）之上补的功能层：
+游戏本体（约 457 MB 压缩包）不进仓库，只放改动过的脚本、打包工具和文档。
 
-当前 `main` 是**稳定基线 v1.0.0**：由原始游戏包 `DeadTrigger2Offline.zip` 重新构建，只包含在浏览器里
-实测通过的改动。未验证的实验一律走支线分支，验证通过后才合并。
+原始包挂在 Release `base` 下（拆成 6 个 80 MB 分片，GitHub 直传大文件会被断流）。
 
-## 稳定版包含的修改
+## 当前包含的修改
 
-| 功能 | 文件 | 状态 |
+| 功能 | 文件 | 说明 |
 |---|---|---|
-| 鼠标视角跳变修复 | `mousefix.js` | 实测通过（Chromium 1174298） |
-| 分辨率 / 帧率面板 | `display.js` + `index.html` + `server.js` | 实测通过（1080P 渲染 1033×1080，30 帧上限生效，面板可开合） |
-| 触屏操控 | `touch.js` + 面板「操控」组 | 自动识别设备，可手动切 自动/键鼠/触屏 |
-| 加金币 | 服务端后台 | 已移出客户端：金币由服务端管理后台发放 |
+| 鼠标视角跳变修复 | `mousefix.js` | Pointer Lock 原始位移 + 异常位移过滤（Chromium 1174298） |
+| 画面设置 | `display.js` + `ui.js` | 分辨率（原生/自适应/1080P/2K/4K）、帧率上限、画质 4 档、抗锯齿、全屏 |
+| 触屏操控 | `touch.js` + `controls.js` | 关卡内虚拟摇杆/视角/动作按钮（多指），关卡外轻点=点击、拖动=平移、双指=缩放 |
+| 服务器桥接 | `config.js` `gate.js` `net.js` `server.js` | 登录令牌、云端请求转到 `POST /api/route` |
 
-不包含（曾尝试但不成熟，见 `archive/v1-v9-experiments` 分支）：游戏内“+”点击拦截、科技升级修复、
-H5 包格式调整、右键手势屏蔽。
+金币不再由客户端发放，改由服务端管理后台操作。
 
 ## 目录结构
 
