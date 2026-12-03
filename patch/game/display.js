@@ -21,8 +21,10 @@
   var FPS = [['auto', '不限'], ['60', '60'], ['90', '90'], ['120', '120'], ['30', '30']];
   // 构建里烘焙的 4 档（globalgamemanagers.m_QualitySettings 顺序）：0 MFLow / 1 MFHigh / 2 MFMedium / 3 MFUltraHigh
   var QUALITY = [['0', '流畅'], ['2', '均衡'], ['1', '高'], ['3', '极高']];
+  // 操控方式：auto 看设备有没有触摸点
+  var INPUT = [['auto', '自动'], ['mouse', '键鼠'], ['touch', '触屏']];
 
-  var cfg = { res: 'native', fps: 'auto', x: null, y: null, q: '0', msaa: false };
+  var cfg = { res: 'native', fps: 'auto', x: null, y: null, q: '0', msaa: false, input: 'auto' };
   try {
     var saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     if (saved) {
@@ -30,6 +32,7 @@
       if (saved.fps) cfg.fps = String(saved.fps);
       if (saved.q) cfg.q = String(saved.q);
       if (saved.msaa) cfg.msaa = !!saved.msaa;
+      if (saved.input) cfg.input = String(saved.input);
       if (typeof saved.x === 'number') cfg.x = saved.x;
       if (typeof saved.y === 'number') cfg.y = saved.y;
     }
@@ -186,6 +189,8 @@
     '<h4>画质</h4><div class="row" data-group="q"></div>' +
     '<div class="row" style="margin-top:-8px"><button id="dt2-msaa" style="flex:1">抗锯齿：关</button></div>' +
     '<div class="note" id="dt2-qnote">画质 / 抗锯齿在重开页面后生效</div>' +
+    '<h4 style="margin-top:12px">操控</h4><div class="row" data-group="input"></div>' +
+    '<div class="note" id="dt2-inote">触屏模式会关闭浏览器手势</div>' +
     '<h4 style="margin-top:12px">分辨率</h4><div class="row" data-group="res"></div>' +
     '<h4>帧率上限</h4><div class="row" data-group="fps"></div>' +
     '<div class="note" id="dt2-label">--</div>';
@@ -212,6 +217,10 @@
           showToast('画质：' + o[1] + '（重开页面生效）');
         }
         if (group === 'res') applyResolution();
+        if (group === 'input' && window.DT2Input) {
+          window.DT2Input.set(o[0]);
+          showToast('操控：' + o[1]);
+        }
         updateLabel();
       };
       box.appendChild(b);
@@ -219,7 +228,7 @@
   }
 
   function markActive() {
-    ['res', 'fps', 'q'].forEach(function (g) {
+    ['res', 'fps', 'q', 'input'].forEach(function (g) {
       var nodes = panel.querySelectorAll('[data-group="' + g + '"] button');
       for (var i = 0; i < nodes.length; i++) {
         nodes[i].className = nodes[i].dataset.value === cfg[g] ? 'on' : '';
@@ -364,6 +373,9 @@
   });
 
   addOption('q', QUALITY);
+  // 首次打开时，若 localStorage 还没有选择，跟随 touch.js 的自动判断
+  if (window.DT2Input && !localStorage.getItem('dt2_input')) cfg.input = window.DT2Input.mode() === 'touch' ? 'auto' : 'mouse';
+  addOption('input', INPUT);
   addOption('res', RES);
   addOption('fps', FPS);
   markActive();

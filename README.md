@@ -12,6 +12,7 @@
 |---|---|---|
 | 鼠标视角跳变修复 | `mousefix.js` | 实测通过（Chromium 1174298） |
 | 分辨率 / 帧率面板 | `display.js` + `index.html` + `server.js` | 实测通过（1080P 渲染 1033×1080，30 帧上限生效，面板可开合） |
+| 触屏操控 | `touch.js` + 面板「操控」组 | 自动识别设备，可手动切 自动/键鼠/触屏 |
 | 加金币 | 服务端后台 | 已移出客户端：金币由服务端管理后台发放 |
 
 不包含（曾尝试但不成熟，见 `archive/v1-v9-experiments` 分支）：游戏内“+”点击拦截、科技升级修复、
@@ -66,7 +67,8 @@ patch/game/           覆盖到游戏 game/ 目录
   gate.js             登录令牌 + 客户端报错上报
   net.js              云端请求桥接到 POST /api/route
   mousefix.js         鼠标视角跳变修复
-  display.js          画质 / 抗锯齿 / 分辨率 / 帧率面板
+  display.js          画质 / 抗锯齿 / 分辨率 / 帧率 / 操控模式面板
+  touch.js            触屏模式：关手势、触摸坐标随分辨率缩放
   quality.js          画质档位（4 档）
   lazydata.js         原文件 + 画质 hook
   server.js           浏览器端运行时（服务端兜底）
