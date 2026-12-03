@@ -59,14 +59,38 @@
     } catch (err) {}
     canvas.dispatchEvent(e);
   }
-  function mouseButton(button, down) {
+  // Unity 的点击用的是"上一次 mousemove 的位置"，所以必须先补一条同坐标的 mousemove
+  function tap(x, y) {
+    stat.tap += 1; lastTap = Math.round(x) + ',' + Math.round(y); paint();
+    moveMouse(x, y);
+    setTimeout(function () {
+      mouseButton(0, true, x, y);
+      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
+    }, 0);
+  }
+  function moveMouse(x, y) {
     var canvas = document.getElementById('canvas');
     if (!canvas) return;
+    var e = new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true, cancelable: true });
+    try {
+      Object.defineProperty(e, 'movementX', { get: function () { return 0; } });
+      Object.defineProperty(e, 'movementY', { get: function () { return 0; } });
+    } catch (err) {}
+    canvas.dispatchEvent(e);
+    document.dispatchEvent(e);
+    mx = x; my = y;
+  }
+
+  function mouseButton(button, down, x, y) {
+    var canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    var cx = typeof x === 'number' ? x : mx, cy = typeof y === 'number' ? y : my;
     var e = new MouseEvent(down ? 'mousedown' : 'mouseup', {
-      clientX: mx, clientY: my, button: button, buttons: down ? (button === 2 ? 2 : 1) : 0,
+      clientX: cx, clientY: cy, button: button, buttons: down ? (button === 2 ? 2 : 1) : 0,
       bubbles: true, cancelable: true,
     });
     canvas.dispatchEvent(e);
+    document.dispatchEvent(e);
   }
 
   // ---------------------------------------------------------------- 摇杆外观
@@ -169,6 +193,7 @@
     for (var i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier !== drag.id) continue;
       if (drag.side === 'stick') { hideStick(); releaseAll(); }
+      else if (!drag.active) { e.preventDefault(); tap(drag.x0, drag.y0); }
       drag = null;
     }
   }
@@ -197,6 +222,36 @@
     setKey('KeyS', ny > DEADZONE);
   }
 
+  // ---------------------------------------------------------------- 诊断面板（?touchdebug）
+  var dbg = null, stat = { touch: 0, move: 0, down: 0, up: 0, click: 0, tap: 0, canvasHit: 0 };
+
+  function buildDebug() {
+    if (!/[?&]touchdebug\b/.test(location.search) || dbg) return;
+    dbg = document.createElement('div');
+    dbg.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
+      'background:rgba(0,0,0,.75);color:#8ef;font:12px/1.5 monospace;pointer-events:none;white-space:pre';
+    document.body.appendChild(dbg);
+    ['touchstart', 'touchmove', 'touchend'].forEach(function (t) {
+      document.addEventListener(t, function () { stat[t === 'touchstart' ? 'touch' : t === 'touchmove' ? 'move' : 'up'] += 1; paint(); }, true);
+    });
+    ['mousedown', 'mouseup', 'click'].forEach(function (t) {
+      document.addEventListener(t, function (e) {
+        stat[t === 'mousedown' ? 'down' : t === 'mouseup' ? 'up' : 'click'] += 1;
+        if (e.target && e.target.id === 'canvas') stat.canvasHit += 1;
+        paint();
+      }, true);
+    });
+    paint();
+  }
+  function paint() {
+    if (!dbg) return;
+    dbg.textContent = 'touch ' + stat.touch + '  move ' + stat.move + '  up ' + stat.up +
+      '\nmouse  down ' + stat.down + '  up ' + stat.up + '  click ' + stat.click +
+      '\ncanvas 收到 ' + stat.canvasHit + '  | 合成点击 ' + stat.tap +
+      '\ntap @ ' + (lastTap || '-');
+  }
+  var lastTap = null;
+
   // ---------------------------------------------------------------- 模式应用
   function apply() {
     var m = mode();
@@ -207,14 +262,17 @@
 
     var canvas = document.getElementById('canvas');
     var stage = document.getElementById('dt2-stage');
-    [canvas, stage].forEach(function (n) { if (n) n.style.touchAction = touch ? 'none' : ''; });
+    // 这里不再设 touch-action:none：它会让 Chrome 不再生成"触摸兼容鼠标事件"，
+    // 页面本身是 fixed + overflow:hidden，不需要靠它来禁滚动（缩放由 viewport 挡住）。
+    [canvas, stage].forEach(function (n) { if (n) n.style.touchAction = ''; });
 
     if (touch) {
       buildPad();
       pad.style.display = 'block';
+      buildDebug();
       document.addEventListener('touchstart', onStart, { capture: true, passive: true });
       document.addEventListener('touchmove', onMove, { capture: true, passive: false });
-      document.addEventListener('touchend', onEnd, { capture: true, passive: true });
+      document.addEventListener('touchend', onEnd, { capture: true, passive: false });
       document.addEventListener('touchcancel', onEnd, { capture: true, passive: true });
     } else if (pad) {
       pad.style.display = 'none';
