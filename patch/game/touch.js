@@ -1,35 +1,57 @@
-// 触屏模式：虚拟摇杆是"补"出来的，但点击必须交给浏览器。
+// 触屏操控：只在"关卡内"接管，关卡外全部放行（世界地图要拖动/双指缩放）。
 //
-// 这个 WebGL 包是桌面构建，游戏只认鼠标键盘：
-//   - 点击/菜单：不能拦，交给浏览器的"触摸兼容鼠标事件"（touchend 后自动发 mousedown/mouseup/click）
-//   - 移动视角：触摸不会变成鼠标，所以在页面层合成（左半屏摇杆 -> WASD，右半屏拖动 -> mousemove）
-//
-// 所以这里的策略是：**轻点一律放行，只有按住拖动才接管**。
-// 这样"开始游戏"这类按钮是原生点击，摇杆/视角是我们合成的。
+// 判定依据来自服务端：GET /api/game/state -> {inMission}（运行时在 missionStart/missionEnd 时置位）。
+// 关卡内：
+//   左半屏按住拖动 -> 浮动摇杆 -> 合成 W/A/S/D
+//   右半屏按住拖动 -> 合成 mousemove（视角）
+//   右下按钮      -> 开火 / 瞄准 / 换弹（可同时操作：摇杆 + 开火）
+// 关卡外：不拦任何手势，点击/拖动/缩放都交给浏览器和游戏自己处理。
 (function () {
   'use strict';
   var KEY = 'dt2_input';
-  var SENS = 1.25;        // 视角灵敏度
-  var DEADZONE = 0.22;    // 摇杆死区
-  var DRAG_ON = 10;       // 超过这个位移才算"拖动"，否则当点击放行
+  var SENS = 1.25;
+  var DEADZONE = 0.22;
+  var DRAG_ON = 10;
+  var POLL_MS = 1500;
 
   function hasTouch() {
     return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window ||
       (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
-  function chosen() {
-    try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; }
-  }
+  function chosen() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
   function mode() {
     var c = chosen();
     if (c === 'touch' || c === 'mouse') return c;
     return hasTouch() ? 'touch' : 'mouse';
   }
 
+  // ---------------------------------------------------------------- 战斗状态
+  var inMission = false, lastPoll = 0;
+
+  function poll() {
+    if (mode() !== 'touch') return;
+    var now = Date.now();
+    if (now - lastPoll < POLL_MS) return;
+    lastPoll = now;
+    var token = '';
+    try { token = localStorage.getItem('dt2_token') || ''; } catch (e) {}
+    if (!token) return;
+    fetch('/api/game/state', { headers: { 'X-DT2-Token': token } })
+      .then(function (r) { return r.json(); })
+      .then(function (s) {
+        var was = inMission;
+        inMission = !!s.inMission;
+        if (was !== inMission) {
+          padVisible(inMission);
+          console.log('[touch] inMission = ' + inMission);
+        }
+      })
+      .catch(function () {});
+  }
+
   // ---------------------------------------------------------------- 合成输入
   var KEYS = { KeyW: 87, KeyA: 65, KeyS: 83, KeyD: 68, KeyR: 82 };
   var held = {};
-
   function keyEvent(type, code) {
     var kc = KEYS[code];
     var e = new KeyboardEvent(type, { bubbles: true, cancelable: true, key: code, code: code });
@@ -59,28 +81,14 @@
     } catch (err) {}
     canvas.dispatchEvent(e);
   }
-  // Unity 的点击用的是"上一次 mousemove 的位置"，所以必须先补一条同坐标的 mousemove
-  function tap(x, y) {
-    stat.tap += 1; lastTap = Math.round(x) + ',' + Math.round(y); paint();
-    moveMouse(x, y);
-    setTimeout(function () {
-      mouseButton(0, true, x, y);
-      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
-    }, 0);
-  }
   function moveMouse(x, y) {
     var canvas = document.getElementById('canvas');
     if (!canvas) return;
     var e = new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true, cancelable: true });
-    try {
-      Object.defineProperty(e, 'movementX', { get: function () { return 0; } });
-      Object.defineProperty(e, 'movementY', { get: function () { return 0; } });
-    } catch (err) {}
     canvas.dispatchEvent(e);
     document.dispatchEvent(e);
     mx = x; my = y;
   }
-
   function mouseButton(button, down, x, y) {
     var canvas = document.getElementById('canvas');
     if (!canvas) return;
@@ -93,18 +101,19 @@
     document.dispatchEvent(e);
   }
 
-  // ---------------------------------------------------------------- 摇杆外观
+  // ---------------------------------------------------------------- 控件
   var pad, stick, knob;
   var CSS = [
-    '#dt2-pad{position:fixed;inset:0;z-index:30;pointer-events:none;touch-action:none;',
+    '#dt2-pad{position:fixed;inset:0;z-index:30;pointer-events:none;touch-action:none;display:none;',
     'font:13px/1.2 "Microsoft YaHei",sans-serif}',
+    '#dt2-pad.on{display:block}',
     '#dt2-stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;',
     'border:2px solid rgba(214,178,92,.45);background:rgba(0,0,0,.18);display:none}',
     '#dt2-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;',
     'background:rgba(214,178,92,.55);border:1px solid rgba(255,255,255,.5)}',
     '#dt2-pad .btn{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;',
     'color:#f2e6c8;background:rgba(20,22,24,.5);border:1px solid rgba(214,178,92,.5);',
-    'pointer-events:auto;touch-action:none;user-select:none}',
+    'pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}',
     '#dt2-pad .btn.active{background:rgba(214,178,92,.65);color:#1a1408}',
     '#dt2-fire{right:26px;bottom:34px;width:88px;height:88px;font-size:15px}',
     '#dt2-aim{right:124px;bottom:44px;width:64px;height:64px}',
@@ -116,14 +125,12 @@
     var style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
-    pad = document.createElement('div');
-    pad.id = 'dt2-pad';
+    pad = document.createElement('div'); pad.id = 'dt2-pad';
     stick = document.createElement('div'); stick.id = 'dt2-stick';
     knob = document.createElement('div'); knob.id = 'dt2-knob';
-    stick.appendChild(knob);
-    pad.appendChild(stick);
+    stick.appendChild(knob); pad.appendChild(stick);
     var fire = mkBtn('dt2-fire', '开火'), aim = mkBtn('dt2-aim', '瞄准'), reload = mkBtn('dt2-reload', '换弹');
-    pad.appendChild(fire); pad.appendChild(aim); pad.appendChild(reload);
+    [fire, aim, reload].forEach(function (b) { pad.appendChild(b); });
     document.body.appendChild(pad);
     bindHold(fire, 0);
     bindHold(aim, 2);
@@ -153,49 +160,68 @@
       }, { passive: false });
     });
   }
+  function padVisible(on) {
+    if (!pad) return;
+    pad.classList.toggle('on', !!on);
+    if (!on) { hideStick(); releaseAll(); active = {}; }
+  }
 
-  // ---------------------------------------------------------------- 手势
-  var drag = null;   // { id, side, x0, y0, x, y, active }
+  // ---------------------------------------------------------------- 手势（多点）
+  var active = {};   // touchId -> { role, x0, y0, x, y, dragged }
 
   function onStart(e) {
-    if (mode() !== 'touch' || drag) return;
-    var t = e.changedTouches[0];
-    if (!t) return;
-    // 按钮上的触摸由按钮自己处理
-    if (e.target && e.target.classList && e.target.classList.contains('btn')) return;
-    mx = t.clientX; my = t.clientY;
-    drag = { id: t.identifier, side: t.clientX < window.innerWidth * 0.45 ? 'stick' : 'look',
-      x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, active: false };
-    if (drag.side === 'stick') showStick(t.clientX, t.clientY);
-    // 注意：这里不 preventDefault —— 轻点要留给浏览器生成原生点击
+    if (mode() !== 'touch' || !inMission) return;      // 关卡外全部放行
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (e.target && e.target.classList && e.target.classList.contains('btn')) continue;
+      if (active[t.identifier]) continue;
+      // 一个摇杆 + 一个视角，互不抢占
+      var role = t.clientX < window.innerWidth * 0.45 ? 'stick' : 'look';
+      if (role === 'stick' && hasRole('stick')) continue;
+      if (role === 'look' && hasRole('look')) continue;
+      active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false };
+      if (role === 'stick') showStick(t.clientX, t.clientY);
+    }
+  }
+  function hasRole(role) {
+    for (var k in active) if (active[k].role === role) return true;
+    return false;
   }
 
   function onMove(e) {
-    if (!drag) return;
+    if (mode() !== 'touch' || !inMission) return;
     for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      if (t.identifier !== drag.id) continue;
-      var dx = t.clientX - drag.x, dy = t.clientY - drag.y;
-      if (!drag.active) {
-        var total = Math.abs(t.clientX - drag.x0) + Math.abs(t.clientY - drag.y0);
-        if (total < DRAG_ON) return;
-        drag.active = true;                 // 认定是拖动，开始接管
+      var t = e.changedTouches[i], a = active[t.identifier];
+      if (!a) continue;
+      var dx = t.clientX - a.x, dy = t.clientY - a.y;
+      if (!a.dragged) {
+        if (Math.abs(t.clientX - a.x0) + Math.abs(t.clientY - a.y0) < DRAG_ON) continue;
+        a.dragged = true;
       }
-      e.preventDefault();                   // 拖动时禁止页面手势
-      drag.x = t.clientX; drag.y = t.clientY;
-      if (drag.side === 'stick') moveStick(t);
+      e.preventDefault();
+      a.x = t.clientX; a.y = t.clientY;
+      if (a.role === 'stick') moveStick(a);
       else lookEvent(dx * SENS, dy * SENS);
     }
   }
 
   function onEnd(e) {
-    if (!drag) return;
+    if (mode() !== 'touch') return;
     for (var i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier !== drag.id) continue;
-      if (drag.side === 'stick') { hideStick(); releaseAll(); }
-      else if (!drag.active) { e.preventDefault(); tap(drag.x0, drag.y0); }
-      drag = null;
+      var t = e.changedTouches[i], a = active[t.identifier];
+      if (!a) continue;
+      if (a.role === 'stick') { hideStick(); releaseAll(); }
+      else if (inMission && !a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
+      delete active[t.identifier];
     }
+  }
+
+  function tap(x, y) {
+    moveMouse(x, y);
+    setTimeout(function () {
+      mouseButton(0, true, x, y);
+      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
+    }, 0);
   }
 
   function showStick(x, y) {
@@ -210,8 +236,8 @@
     stick.style.display = 'none';
     knob.style.transform = 'translate(0,0)';
   }
-  function moveStick(t) {
-    var R = 60, dx = t.clientX - drag.x0, dy = t.clientY - drag.y0;
+  function moveStick(a) {
+    var R = 60, dx = a.x - a.x0, dy = a.y - a.y0;
     var len = Math.sqrt(dx * dx + dy * dy), k = len > R ? R / len : 1;
     var sx = dx * k, sy = dy * k;
     knob.style.transform = 'translate(' + sx + 'px,' + sy + 'px)';
@@ -222,61 +248,23 @@
     setKey('KeyS', ny > DEADZONE);
   }
 
-  // ---------------------------------------------------------------- 诊断面板（?touchdebug）
-  var dbg = null, stat = { touch: 0, move: 0, down: 0, up: 0, click: 0, tap: 0, canvasHit: 0 };
-
-  function buildDebug() {
-    if (!/[?&]touchdebug\b/.test(location.search) || dbg) return;
-    dbg = document.createElement('div');
-    dbg.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
-      'background:rgba(0,0,0,.75);color:#8ef;font:12px/1.5 monospace;pointer-events:none;white-space:pre';
-    document.body.appendChild(dbg);
-    ['touchstart', 'touchmove', 'touchend'].forEach(function (t) {
-      document.addEventListener(t, function () { stat[t === 'touchstart' ? 'touch' : t === 'touchmove' ? 'move' : 'up'] += 1; paint(); }, true);
-    });
-    ['mousedown', 'mouseup', 'click'].forEach(function (t) {
-      document.addEventListener(t, function (e) {
-        stat[t === 'mousedown' ? 'down' : t === 'mouseup' ? 'up' : 'click'] += 1;
-        if (e.target && e.target.id === 'canvas') stat.canvasHit += 1;
-        paint();
-      }, true);
-    });
-    paint();
-  }
-  function paint() {
-    if (!dbg) return;
-    dbg.textContent = 'touch ' + stat.touch + '  move ' + stat.move + '  up ' + stat.up +
-      '\nmouse  down ' + stat.down + '  up ' + stat.up + '  click ' + stat.click +
-      '\ncanvas 收到 ' + stat.canvasHit + '  | 合成点击 ' + stat.tap +
-      '\ntap @ ' + (lastTap || '-');
-  }
-  var lastTap = null;
-
-  // ---------------------------------------------------------------- 模式应用
+  // ---------------------------------------------------------------- 应用
   function apply() {
     var m = mode();
     window.__dt2Input = m;
     var touch = m === 'touch';
     document.documentElement.classList.toggle('dt2-touch', touch);
     document.documentElement.classList.toggle('dt2-mouse', !touch);
-
-    var canvas = document.getElementById('canvas');
-    var stage = document.getElementById('dt2-stage');
-    // 这里不再设 touch-action:none：它会让 Chrome 不再生成"触摸兼容鼠标事件"，
-    // 页面本身是 fixed + overflow:hidden，不需要靠它来禁滚动（缩放由 viewport 挡住）。
-    [canvas, stage].forEach(function (n) { if (n) n.style.touchAction = ''; });
-
     if (touch) {
       buildPad();
-      pad.style.display = 'block';
-      buildDebug();
       document.addEventListener('touchstart', onStart, { capture: true, passive: true });
       document.addEventListener('touchmove', onMove, { capture: true, passive: false });
       document.addEventListener('touchend', onEnd, { capture: true, passive: false });
       document.addEventListener('touchcancel', onEnd, { capture: true, passive: true });
+      poll();
+      setInterval(poll, POLL_MS);
     } else if (pad) {
-      pad.style.display = 'none';
-      releaseAll();
+      padVisible(false);
     }
     console.log('[touch] mode = ' + m + (hasTouch() ? ' (device has touch)' : ' (no touch points)'));
   }
@@ -284,6 +272,7 @@
   window.DT2Input = {
     mode: mode,
     hasTouch: hasTouch,
+    inMission: function () { return inMission; },
     set: function (v) { try { localStorage.setItem(KEY, v); } catch (e) {} location.reload(); },
   };
 

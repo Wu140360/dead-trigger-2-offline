@@ -193,7 +193,8 @@
     '<div class="note" id="dt2-inote">触屏模式会关闭浏览器手势</div>' +
     '<h4 style="margin-top:12px">分辨率</h4><div class="row" data-group="res"></div>' +
     '<h4>帧率上限</h4><div class="row" data-group="fps"></div>' +
-    '<div class="note" id="dt2-label">--</div>';
+    '<div class="note" id="dt2-label">--</div>' +
+    '<div class="row" style="margin-top:10px;margin-bottom:0"><button id="dt2-fs" style="flex:1">全屏</button></div>';
 
   var toast = document.createElement('div');
   toast.id = 'dt2-toast';
@@ -253,6 +254,32 @@
     toastTimer = setTimeout(function () { toast.style.opacity = '0'; }, 1800);
   }
   window.DT2Toast = showToast;
+
+  var fsBtn = panel.querySelector('#dt2-fs');
+  function paintFs() {
+    fsBtn.textContent = document.fullscreenElement || document.webkitFullscreenElement ? '退出全屏' : '全屏';
+  }
+  paintFs();
+  document.addEventListener('fullscreenchange', paintFs);
+  document.addEventListener('webkitfullscreenchange', paintFs);
+  fsBtn.onclick = function (e) {
+    e.stopPropagation();
+    var el = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+    } else {
+      var fn = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!fn) { showToast('此浏览器不支持全屏'); return; }
+      // 手机上横屏体验更好，但失败不影响全屏
+      try {
+        fn.call(el).then(function () {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+        }).catch(function () { showToast('全屏被拒绝'); });
+      } catch (err) { showToast('全屏被拒绝'); }
+    }
+  };
 
   var msaaBtn = panel.querySelector('#dt2-msaa');
   function paintMsaa() { msaaBtn.textContent = '抗锯齿：' + (cfg.msaa ? '开' : '关'); }
