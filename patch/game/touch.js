@@ -177,8 +177,21 @@
     return false;
   }
 
+  // 页面自己的界面（悬浮球、设置面板、按钮）不参与手势合成，
+  // 否则 preventDefault 会吃掉它们的 DOM 点击，还会把拖动传给游戏（表现为"拖球把地图也拖了"）。
+  var UI_SELECTOR = '#dt2-panel,#dt2-fab,#dt2-toast,#dt2-pad .btn';
+  function isOwnUI(node) {
+    while (node && node !== document.body) {
+      if (node.id === 'dt2-panel' || node.id === 'dt2-fab' || node.id === 'dt2-toast') return true;
+      if (node.classList && node.classList.contains('btn') && node.closest('#dt2-pad')) return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
   function onStart(e) {
     if (mode() !== 'touch') return;
+    if (isOwnUI(e.target)) return;
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
       if (e.target && e.target.classList && e.target.classList.contains('btn')) continue;
