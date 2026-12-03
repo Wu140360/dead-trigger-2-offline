@@ -140,7 +140,10 @@
     var fire = mkBtn('dt2-fire', '开火'), aim = mkBtn('dt2-aim', '瞄准'), reload = mkBtn('dt2-reload', '换弹');
     [fire, aim, reload].forEach(function (b) { pad.appendChild(b); });
     applyButtonLayout();
-    el('div', 'tip', pad).textContent = '拖动按钮调整位置，完成后回到面板点「完成」';
+    var tip = document.createElement('div');
+    tip.className = 'tip';
+    tip.textContent = '拖动按钮调整位置，完成后回到面板点「完成」';
+    pad.appendChild(tip);
     bindLayoutDrag(fire); bindLayoutDrag(aim); bindLayoutDrag(reload);
     document.body.appendChild(pad);
     bindHold(fire, 0);
