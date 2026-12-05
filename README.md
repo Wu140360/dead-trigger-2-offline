@@ -13,6 +13,7 @@
 | 画面设置 | `display.js` + `ui.js` | 分辨率（原生/自适应/1080P/2K/4K）、帧率上限、画质 4 档、抗锯齿、全屏 |
 | 触屏操控 | `touch.js` + `controls.js` | 关卡内虚拟摇杆/视角/动作按钮（多指），关卡外轻点=点击、拖动=平移、双指=缩放 |
 | 服务器桥接 | `config.js` `gate.js` `net.js` `server.js` | 登录令牌、云端请求转到 `POST /api/route` |
+| 安卓音频 | `audio.js` `mp4aac.js` `aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有 AAC 解码器；用内置 faad2 接管 `decodeAudioData` |
 
 金币不再由客户端发放，改由服务端管理后台操作。
 
@@ -31,13 +32,22 @@ patch/game/            覆盖到游戏 game/ 目录
   display.js           画面：分辨率 / 帧率 / 画质 / 抗锯齿 / 全屏
   controls.js          操作：操控方式 / 摇杆样式 / 按键位置
 
+  # 音频
+  audio.js             音频接管：解锁上下文、接管 decodeAudioData、缓存
+  mp4aac.js            纯函数：MP4(mp42) → ADTS
+  aac-decoder.js       faad2 wasm（第三方，Apache-2.0）
+
   # 输入与画质
   mousefix.js          鼠标视角跳变修复
   touch.js             触屏手势：虚拟摇杆 / 视角 / 动作按钮 / 模拟点击
   quality.js           画质档位（4 档，启动前替换 globalgamemanagers）
   lazydata.js          原文件 + 画质 hook
 
-  index.html           入口页（脚本顺序：桥接 → UnityLoader → 画质 → UI → 功能）
+  index.html           入口页（脚本顺序：桥接 → UnityLoader → 画质 → 音频 → UI → 功能）
+
+  debug/               调试工具（只在 URL 带参数时由 index.html 动态加载）
+    audiodiag.js       ?audiodiag 音频状态面板 + 测试音
+    touchdebug.js      ?touchdebug 触屏手势统计面板
 
 tools/
   build_package.py     打平台包（config.json + game_files/）
@@ -83,9 +93,29 @@ DT2UI.section({
 - 点击后默认整块重渲染；如果需要保留滚动位置或特殊处理，把 `refresh` 设为 `false` 自己处理
 - 战斗状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
 
+## 调试工具约定
+
+调试代码不写进功能模块，统一放 `patch/game/debug/`：
+
+- 文件名与 URL 参数同名：`debug/audiodiag.js` ← `?audiodiag`
+- `index.html` 里的加载器按参数动态注入，正常游玩不会加载
+- 功能模块只通过 `window.DT2Audio` / `window.DT2Input` 暴露状态，不自己画面板
+
+新增调试工具时，在 `index.html` 的 `want` 表里加一行即可。
+
 ## 分支约定
 
 `main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
+
+## 调试工具约定
+
+调试代码不写进功能模块，统一放 `patch/game/debug/`：
+
+- 文件名与 URL 参数同名：`debug/audiodiag.js` ← `?audiodiag`
+- `index.html` 里的加载器按参数动态注入，正常游玩不会加载
+- 功能模块只通过 `window.DT2Audio` / `window.DT2Input` 暴露状态，不自己画面板
+
+新增调试工具时，在 `index.html` 的 `want` 表里加一行即可。
 
 ## 分支约定
 

@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v2.1.0 — 安卓音频（2026-12-05）
+
+- 逆向确认：游戏音频是 **MP4(mp42) 容器里的 AAC**；安卓 Chromium WebView 不带 AAC 解码器，
+  `decodeAudioData` 一律 `EncodingError`，Unity 拿到空 buffer 后静默播放 → 整局没声音
+- 接管 `AudioContext.prototype.decodeAudioData`：原生能解就用原生（桌面有硬件加速），
+  失败后改用内置 faad2(wasm) 解码，之后该会话全部走内置
+- `mp4aac.js`：拆 `moov/trak/mdia/minf/stbl`、`stsd→esds→ASC`、`stsz/stsc/stco` 取样本表，加 ADTS 头
+- 解码结果按内容哈希缓存（64MB），faad2 实例串行使用；2 帧超短音效用 `flush()` 取回采样
+- 音频上下文在首次真实手势里 `resume()` + 空缓冲解锁（合成事件不参与）
+- 诊断工具移到 `debug/`，按 URL 参数动态加载
+
+
 ## v2.0.0 — 触屏与模块化（2026-12-03）
 
 - **触屏操控**：`touch.js` 在页面层合成鼠标键盘输入（这个 WebGL 包是桌面构建，不含触摸逻辑）
