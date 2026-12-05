@@ -44,7 +44,10 @@
 <script>
   // 调试工具统一放 debug/，只在 URL 带对应参数时加载
   (function () {
-    var want = { audiodiag: 'debug/audiodiag.js' };
+    var want = {
+      audiodiag: 'debug/audiodiag.js',
+      touchdebug: 'debug/touchdebug.js',
+    };
     Object.keys(want).forEach(function (k) {
       if (new RegExp('[?&]' + k + '\\b').test(location.search)) {
         var s = document.createElement('script');
