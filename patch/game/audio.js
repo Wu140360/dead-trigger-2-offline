@@ -1,0 +1,290 @@
+// 音频接管：让安卓浏览器也能出声。
+//
+// 背景：这个 WebGL 构建把音频存成 MP4(mp42) 容器里的 AAC，
+// 而安卓的 Chromium WebView（Edge）不带 AAC 解码器，decodeAudioData 一律 EncodingError，
+// Unity 拿到空 buffer 后静默播放 → 整局没声音。
+//
+// 做法：拦截 AudioContext.prototype.decodeAudioData
+//   1. 桌面浏览器原生能解，先让原生解（它有硬件加速，比 wasm 快）
+//   2. 原生失败（安卓）→ 用内置 faad2(wasm) 解 → 包成 AudioBuffer 交回 Unity
+//   3. 第一次失败后记住"原生不可用"，后续直接走内置，不再白试
+//   4. 解码结果按内容哈希缓存；faad2 实例有状态，解码请求串行排队
+//   5. 音频上下文需要在用户手势里 resume（自动播放策略），这里一并处理
+//
+// 依赖：mp4aac.js（拆 MP4 → ADTS）、aac-decoder.js（faad2 wasm，UMD 全局 aac-decoder）
+(function () {
+  'use strict';
+
+  var CACHE_MAX = 64 * 1024 * 1024;      // 解码缓存上限
+  var REPORT_DEDUPE = {};                // 同一文件只上报一次
+
+  var stat = {
+    calls: 0,        // decodeAudioData 被调用次数
+    nativeFail: 0,   // 原生解码失败次数
+    decoded: 0,      // 内置解码成功次数
+    cacheHits: 0,
+    failed: 0,       // 内置解码也失败
+  };
+
+  var nativeAac = null;    // null=未知 / true=可用 / false=不可用
+  var decoder = null;      // faad2 实例
+  var queue = Promise.resolve();
+  var cache = new Map(), cacheBytes = 0;
+
+  // ------------------------------------------------------------------ 工具
+  function isMp4(buf) {
+    try {
+      var u = new Uint8Array(buf, 0, 8);
+      return u[4] === 0x66 && u[5] === 0x74 && u[6] === 0x79 && u[7] === 0x70;   // 'ftyp'
+    } catch (e) { return false; }
+  }
+  function hex(u8) {
+    var s = '';
+    for (var i = 0; i < u8.length; i++) s += ('0' + u8[i].toString(16)).slice(-2);
+    return s;
+  }
+  function keyOf(ab) {
+    var b = new Uint8Array(ab), n = Math.min(64, b.length), h = 0;
+    for (var i = 0; i < n; i++) h = (h * 31 + b[i]) | 0;
+    return ab.byteLength + ':' + h;
+  }
+  function report(msg, dedupeKey) {
+    if (dedupeKey) {
+      if (REPORT_DEDUPE[dedupeKey]) return;
+      REPORT_DEDUPE[dedupeKey] = 1;
+    }
+    try {
+      fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ level: 'audfail', msg: msg.slice(0, 400) }),
+      });
+    } catch (e) {}
+  }
+
+  // ------------------------------------------------------------------ 解码
+  function getDecoder() {
+    var lib = window['aac-decoder'];
+    if (!lib || !lib.AACDecoder) return Promise.reject(new Error('aac-decoder 未加载'));
+    if (!decoder) {
+      decoder = new lib.AACDecoder();
+      return decoder.ready.then(function () { return decoder; });
+    }
+    return Promise.resolve(decoder);
+  }
+
+  function toBuffer(ctx, out) {
+    var n = out.channelData.length, len = out.samplesDecoded;
+    var buf = ctx.createBuffer(n, len, out.sampleRate);
+    for (var i = 0; i < n; i++) {
+      if (buf.copyToChannel) buf.copyToChannel(out.channelData[i], i);
+      else buf.getChannelData(i).set(out.channelData[i]);
+    }
+    return buf;
+  }
+
+  async function decodeMp4(ctx, arrayBuffer) {
+    var info = window.Mp4Aac.demux(arrayBuffer);
+    if (!info) {
+      stat.failed++;
+      report('demux failed: size=' + arrayBuffer.byteLength, 'dm:' + arrayBuffer.byteLength);
+      return null;
+    }
+    var dec = await getDecoder();
+    await dec.reset();
+    var out = await dec.decode(info.adts);
+    if (!out || !out.samplesDecoded) {
+      // faad2 内部有缓冲：2 帧这种超短片段要 flush 才吐采样
+      var tail = await dec.flush();
+      if (tail && tail.samplesDecoded) out = tail;
+    }
+    if (!out || !out.samplesDecoded) {
+      stat.failed++;
+      report('decode empty: size=' + arrayBuffer.byteLength + ' asc=' + hex(info.asc) +
+        ' frames=' + info.frames + ' adts=' + info.adts.length, 'de:' + arrayBuffer.byteLength);
+      return null;
+    }
+    return toBuffer(ctx, out);
+  }
+
+  // 串行 + 缓存：faad2 实例有内部状态，并发会串音；同一文件只解一次
+  function decodeCached(ctx, arrayBuffer) {
+    var key = keyOf(arrayBuffer);
+    var hit = cache.get(key);
+    if (hit) { stat.cacheHits++; return Promise.resolve(hit); }
+
+    var run = function () {
+      return decodeMp4(ctx, arrayBuffer).then(function (buf) {
+        if (buf) {
+          stat.decoded++;
+          if (cacheBytes + arrayBuffer.byteLength < CACHE_MAX) {
+            cache.set(key, buf);
+            cacheBytes += arrayBuffer.byteLength;
+          }
+        }
+        return buf;
+      }, function (e) {
+        stat.failed++;
+        report('decode throw: size=' + arrayBuffer.byteLength + ' err=' + (e && e.message),
+          'dt:' + arrayBuffer.byteLength);
+        return null;
+      });
+    };
+    queue = queue.then(run, run);
+    return queue;
+  }
+
+  // ------------------------------------------------------------------ 钩子
+  function hookDecode() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !AC.prototype || AC.prototype.__dt2Decode || !AC.prototype.decodeAudioData) return;
+    var orig = AC.prototype.decodeAudioData;
+
+    AC.prototype.decodeAudioData = function (data, success, failure) {
+      stat.calls++;
+      var ctx = this, settled = false;
+
+      // Unity 可能在原生解码后 detach 这块内存，先复制一份
+      var copy = null;
+      try { if (data && data.byteLength) copy = data.slice(0); } catch (e) {}
+
+      function done(buf, force) {
+        if (settled && !force) return buf;
+        if (nativeAac === null && !force) nativeAac = true;
+        settled = true;
+        if (success) { try { success(buf); } catch (e) {} }
+        return buf;
+      }
+      function giveUp(e) {
+        if (settled) return null;
+        settled = true;
+        if (failure) { try { failure(e); } catch (x) {} }
+        return null;
+      }
+      function useBuiltin() {
+        settled = true;                       // 占位，异步成功后再交
+        decodeCached(ctx, copy).then(function (buf) {
+          if (buf) return done(buf, true);
+          return giveUp(null);
+        });
+        return null;
+      }
+
+      // 已知原生不支持 AAC：直接走内置
+      if (nativeAac === false && copy && isMp4(copy) && window.Mp4Aac) return useBuiltin();
+
+      return orig.call(this, data, done, function (e) {
+        stat.nativeFail++;
+        if (copy && isMp4(copy) && window.Mp4Aac) {
+          if (nativeAac === null) {
+            nativeAac = false;
+            console.log('[audio] 原生 AAC 不可用，改由内置解码器接管');
+          }
+          return useBuiltin();
+        }
+        return giveUp(e);
+      });
+    };
+    AC.prototype.__dt2Decode = true;
+  }
+
+  // ------------------------------------------------------------------ 解锁
+  var contexts = [];
+
+  function hookContext() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || AC.__dt2Wrapped) return;
+    var Wrapped = function () {
+      var c = new AC();
+      contexts.push(c);
+      return c;
+    };
+    Wrapped.prototype = AC.prototype;
+    if (window.AudioContext) window.AudioContext = Wrapped;
+    if (window.webkitAudioContext) window.webkitAudioContext = Wrapped;
+    AC.__dt2Wrapped = true;
+  }
+
+  function allContexts() {
+    var out = contexts.slice();
+    try { if (window.Module && Module.audioContext) out.push(Module.audioContext); } catch (e) {}
+    return out;
+  }
+
+  function silentPing(c) {
+    try {
+      var src = c.createBufferSource();
+      src.buffer = c.createBuffer(1, 1, c.sampleRate || 22050);
+      src.connect(c.destination);
+      src.start(0);
+    } catch (e) {}
+  }
+
+  function resume(reason) {
+    allContexts().forEach(function (c) {
+      if (!c || !c.resume) return;
+      if (c.state === 'running') { silentPing(c); return; }
+      c.resume().then(function () {
+        silentPing(c);
+        if (/diag/.test(location.search)) console.log('[audio] resumed by ' + reason);
+      }).catch(function () {});
+    });
+  }
+
+  ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'click', 'keydown'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      if (e && e.isTrusted === false) return;      // 合成事件不能解锁
+      resume(t);
+    }, { capture: true, passive: true });
+  });
+
+  // ------------------------------------------------------------------ 诊断
+  function beep() {
+    var c = allContexts()[0];
+    if (!c) return;
+    try {
+      if (c.state !== 'running' && c.resume) c.resume();
+      var osc = c.createOscillator(), g = c.createGain();
+      g.gain.value = 0.25;
+      osc.type = 'sine';
+      osc.frequency.value = 440;
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start();
+      osc.stop(c.currentTime + 0.8);
+    } catch (e) {}
+  }
+
+  var panel = null;
+  function paintDiag() {
+    if (!/[?&]audiodiag\b/.test(location.search)) return;
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'dt2-adiag';
+      panel.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
+        'background:rgba(0,0,0,.78);color:#f0d68a;font:12px/1.5 monospace;white-space:pre';
+      panel.addEventListener('click', beep);
+      document.body.appendChild(panel);
+    }
+    var c = allContexts()[0];
+    panel.textContent =
+      'ctx   : ' + (c ? c.state : 'none') + '  (' + allContexts().length + ')' +
+      '\n原生  : ' + (nativeAac === null ? '未测' : nativeAac ? '可用' : '不可用 → 内置接管') +
+      '\ndecode: 调用 ' + stat.calls + ' · 原生失败 ' + stat.nativeFail +
+      '\n内置  : 解出 ' + stat.decoded + ' · 缓存命中 ' + stat.cacheHits + ' · 失败 ' + stat.failed +
+      '\n>>> 点这里播测试音';
+  }
+
+  // ------------------------------------------------------------------ 启动
+  hookContext();
+  hookDecode();
+  setTimeout(hookDecode, 2000);      // 万一 AudioContext 在 2 秒后才创建
+  setInterval(paintDiag, 500);
+
+  window.DT2Audio = {
+    state: function () { var c = allContexts()[0]; return c ? c.state : 'none'; },
+    nativeAac: function () { return nativeAac; },
+    resume: function () { resume('manual'); },
+    beep: beep,
+  };
+})();
