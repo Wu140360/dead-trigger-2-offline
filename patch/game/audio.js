@@ -238,7 +238,8 @@
     }, { capture: true, passive: true });
   });
 
-  // ------------------------------------------------------------------ 诊断
+  // ------------------------------------------------------------------ 对外接口
+  // 诊断面板移到 debug/audiodiag.js，这里只暴露状态与测试音
   function beep() {
     var c = allContexts()[0];
     if (!c) return;
@@ -255,35 +256,18 @@
     } catch (e) {}
   }
 
-  var panel = null;
-  function paintDiag() {
-    if (!/[?&]audiodiag\b/.test(location.search)) return;
-    if (!panel) {
-      panel = document.createElement('div');
-      panel.id = 'dt2-adiag';
-      panel.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
-        'background:rgba(0,0,0,.78);color:#f0d68a;font:12px/1.5 monospace;white-space:pre';
-      panel.addEventListener('click', beep);
-      document.body.appendChild(panel);
-    }
-    var c = allContexts()[0];
-    panel.textContent =
-      'ctx   : ' + (c ? c.state : 'none') + '  (' + allContexts().length + ')' +
-      '\n原生  : ' + (nativeAac === null ? '未测' : nativeAac ? '可用' : '不可用 → 内置接管') +
-      '\ndecode: 调用 ' + stat.calls + ' · 原生失败 ' + stat.nativeFail +
-      '\n内置  : 解出 ' + stat.decoded + ' · 缓存命中 ' + stat.cacheHits + ' · 失败 ' + stat.failed +
-      '\n>>> 点这里播测试音';
-  }
-
   // ------------------------------------------------------------------ 启动
   hookContext();
   hookDecode();
   setTimeout(hookDecode, 2000);      // 万一 AudioContext 在 2 秒后才创建
-  setInterval(paintDiag, 500);
 
   window.DT2Audio = {
     state: function () { var c = allContexts()[0]; return c ? c.state : 'none'; },
     nativeAac: function () { return nativeAac; },
+    stats: function () {
+      return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
+               cacheHits: stat.cacheHits, failed: stat.failed };
+    },
     resume: function () { resume('manual'); },
     beep: beep,
   };
