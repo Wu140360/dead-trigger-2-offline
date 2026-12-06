@@ -42,27 +42,25 @@
   // 状态由 ui.js 统一轮询（GET /api/game/state），这里只接收通知
   var inMission = false;
 
-  // 实测：进关卡后要先有一次"操作事件"引擎才接上相机（桌面是点一下鼠标锁指针）。
-  // 用 45ms 的 W 轻点触发：不放枪、不切枪，位移几乎看不出，且走 setKey 保持状态一致。
-  // W 轻点是无害的（位移几厘米、不放枪），所以允许补几次：
-  // 加载期间的那几下会被引擎丢掉，玩家真正划视角时再补一下即可。
-  var wakeCount = 0, WAKE_MAX = 5;
+  // 实测只有"一次鼠标按下"能让引擎接上相机（W 轻点不行，只会让角色走一步）。
+  // 每次进关卡只补一次，位置在屏幕中心，且保证 mouseup 一定发出，避免卡住持续开火。
+  var woken = false;
 
-  function wake(force) {
-    if (!inMission) return;
-    if (!force && wakeCount >= WAKE_MAX) return;
-    if (wakeCount >= 8) return;
-    wakeCount++;
-    var heldW = !!held.KeyW;
-    setKey('KeyW', true);
-    setTimeout(function () { if (!heldW) setKey('KeyW', false); }, 45);
-    console.log('[touch] wake #' + wakeCount);
+  function wake() {
+    if (!inMission || woken) return;
+    woken = true;
+    var cx = Math.round((window.innerWidth || 960) / 2);
+    var cy = Math.round((window.innerHeight || 540) / 2);
+    moveMouse(cx, cy);
+    mouseButton(0, true, cx, cy);
+    setTimeout(function () { mouseButton(0, false, cx, cy); }, 60);
+    console.log('[touch] wake (click)');
   }
 
   function onMissionChange(v) {
     inMission = !!v;
     if (inMission) {
-      wakeCount = 0;
+      woken = false;
       firstSoundAt = 0;
       hookAudio();                      // 有声音时是最准的信号
       watchRender();                    // 没声音（Android Edge）时靠渲染量
@@ -445,7 +443,8 @@
   var UI_SELECTOR = '#dt2-panel,#dt2-fab,#dt2-toast,#dt2-adiag,#dt2-pad .btn';
   function isOwnUI(node) {
     while (node && node !== document.body) {
-      if (node.id === 'dt2-panel' || node.id === 'dt2-fab' || node.id === 'dt2-toast' || node.id === 'dt2-adiag') return true;
+      if (node.id === 'dt2-panel' || node.id === 'dt2-fab' || node.id === 'dt2-toast' ||
+          node.id === 'dt2-adiag' || node.id === 'dt2-adebug') return true;
       if (node.classList && node.classList.contains('btn') && node.closest('#dt2-pad')) return true;
       node = node.parentNode;
     }
@@ -507,7 +506,7 @@
       a.x = t.clientX; a.y = t.clientY;
       if (a.role === 'stick') { moveStick(a); continue; }
       if (a.role === 'look') {
-        wake(true);   // 玩家已在战斗里划视角，此时补一次最有效
+        wake();   // 玩家已在战斗里划视角，此时补一次最有效
         // 起手那几像素不能吞掉，否则慢速拖动要划一段才开始转
         var gx = a.dragged && !a.sent ? (t.clientX - a.x0) : dx;
         var gy = a.dragged && !a.sent ? (t.clientY - a.y0) : dy;
@@ -585,17 +584,13 @@
     if (countRole('ui') < 2) pinch = null;
   }
 
-  // 点击要在"目标坐标"上按下抬起，但引擎的命中判定用的是最后一次 mousemove 的位置。
-  // 点完必须把位置还原，否则下一次点开火会被当成点在刚才那个 UI 上（表现为反复切枪/扔雷）。
-  var tapBusy = false;
+  // 按下与抬起必须隔一帧：同一帧内的 down/up 引擎不认（长按才生效就是这个原因）
   function tap(x, y) {
-    var px = mx, py = my;
-    tapBusy = true;
     moveMouse(x, y);
-    mouseButton(0, true, x, y);
-    mouseButton(0, false, x, y);
-    moveMouse(px, py);          // 同一帧内还原，位置差分抵消
-    tapBusy = false;
+    setTimeout(function () {
+      mouseButton(0, true, x, y);
+      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
+    }, 0);
   }
 
   function showStick(x, y) {
@@ -698,6 +693,20 @@
     },
     hasTouch: hasTouch,
     inMission: function () { return inMission; },
+    // 诊断用：分别只改 clientX / 只改 movementX，看哪种能让视角转动
+    testLook: function (kind) {
+      var canvas = document.getElementById('canvas');
+      if (!canvas) return;
+      var dx = kind === 'client' ? 120 : 0;
+      var mv = kind === 'move' ? 120 : 0;
+      var e = new MouseEvent('mousemove', { clientX: mx + dx, clientY: my, bubbles: true, cancelable: true });
+      try {
+        Object.defineProperty(e, 'movementX', { get: function () { return mv; } });
+        Object.defineProperty(e, 'movementY', { get: function () { return 0; } });
+      } catch (err) {}
+      canvas.dispatchEvent(e);
+      mx += dx;
+    },
     stats: function () {
       return { mode: mode(), inMission: inMission, mx: Math.round(mx), my: Math.round(my),
                look: dbgStat.look, last: dbgStat.last, keys: dbgStat.keys,

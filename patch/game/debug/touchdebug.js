@@ -12,17 +12,30 @@
   var panel = document.createElement('div');
   panel.id = 'dt2-adebug';
   panel.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
-    'background:rgba(0,0,0,.78);color:#8ef;font:12px/1.5 monospace;white-space:pre;pointer-events:none';
+    'background:rgba(0,0,0,.78);color:#8ef;font:12px/1.5 monospace;white-space:pre';
   document.body.appendChild(panel);
+
+  var box = document.createElement('div');
+  box.style.cssText = 'margin-top:6px;display:flex;gap:6px';
+  [['A 只改 clientX', 'client'], ['B 只改 movementX', 'move']].forEach(function (p) {
+    var b = document.createElement('button');
+    b.textContent = p[0];
+    b.style.cssText = 'flex:1;padding:4px;border-radius:3px;border:1px solid #7fd;background:#123;color:#8ef;font:11px inherit';
+    b.addEventListener('click', function (e) { e.stopPropagation(); window.DT2Input.testLook(p[1]); });
+    box.appendChild(b);
+  });
+  panel.appendChild(box);
 
   function paint() {
     var s = window.DT2Input.stats();
-    panel.textContent =
+    var text =
       'mode  : ' + s.mode + (s.inMission ? ' · 关卡内' : ' · 关卡外') +
       '\nlook  : ' + s.look + ' 次  lastΔ ' + s.last +
       '\nkeys  : ' + s.keys +
       '\nmouse : ' + s.mx + ',' + s.my +
       '\nstick : ' + s.stick + '  sens ' + s.sens;
+    if (panel.firstChild && panel.firstChild.nodeType === 3) panel.firstChild.nodeValue = text;
+    else panel.insertBefore(document.createTextNode(text), panel.firstChild);
   }
   setInterval(paint, 500);
   paint();
