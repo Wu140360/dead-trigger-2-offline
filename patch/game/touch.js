@@ -42,31 +42,42 @@
   // 状态由 ui.js 统一轮询（GET /api/game/state），这里只接收通知
   var inMission = false;
 
-  // 实测：点击不能解锁相机；"移动摇杆后才能转视角"。所以开一个 250ms 的 W，
-  // 让角色真正走起来（约 0.3 米），据此触发游戏"玩家已操作→相机接管"的状态。
-  // 允许两次：加载期那一次可能被引擎丢弃，玩家真正划视角时再补一次
+  // 实测：进关卡后必须有一次"鼠标按下"（玩家手动点一下屏幕即可）相机才接管；
+  // 但左键点在世界里会开一枪，所以唤醒用右键（瞄准键，同样是 mousedown，不放枪）。
   var wakeCount = 0;
+  var firstTapDone = false;
 
   function wake(force) {
     if (!inMission) return;
     if (force ? wakeCount >= 2 : wakeCount >= 1) return;
     wakeCount++;
-    var heldW = !!held.KeyW;
-    setKey('KeyW', true);
+    warp(HOME.x, HOME.y);
+    mouseButton(2, true, HOME.x, HOME.y);
     setTimeout(function () {
-      if (!heldW) setKey('KeyW', false);
-      console.log('[touch] wake (W 250ms)');
-    }, 250);
+      mouseButton(2, false, HOME.x, HOME.y);
+      console.log('[touch] wake (右键) #' + wakeCount);
+    }, 90);
+  }
+
+  function focusCanvas() {
+    var canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    try {
+      if (canvas.tabIndex < 0) canvas.tabIndex = -1;
+      canvas.focus();
+    } catch (e) {}
   }
 
   function onMissionChange(v) {
     inMission = !!v;
     if (inMission) {
       wakeCount = 0;
+      firstTapDone = false;
       firstSoundAt = 0;
       hookAudio();                      // 有声音时是最准的信号
       watchRender();                    // 没声音（Android Edge）时靠渲染量
       watchLoad();                                        // 等资源加载完
+      focusCanvas();                                      // 让 canvas 拿焦点
       setTimeout(function () { wake(); }, 1200);   // 兜底
     } else {
       stopWatch();
@@ -467,6 +478,7 @@
   function onStart(e) {
     if (mode() !== 'touch') return;
     if (isOwnUI(e.target)) return;
+    focusCanvas();
     // 进入战斗后的第一次触摸就补那一次点击（等价于玩家手动"先开一枪/先推摇杆"），
     // 不用等定时器，也不用等他先划视角
     wake();
@@ -582,7 +594,14 @@
         hideStick(); releaseAll();
         if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }   // 左上角暂停键等
       }
-      else if (a.role === 'look') { if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); } }
+      else if (a.role === 'look') {
+        if (!a.dragged) {
+          // 每个关卡的第一下轻点放行给引擎（原生触摸能让输入系统"预热"，
+          // 这也是玩家手动点一下屏幕就能恢复所有按键的原因）
+          if (!firstTapDone) { firstTapDone = true; }
+          else { e.preventDefault(); tap(a.x0, a.y0); }
+        }
+      }
       else {
         e.preventDefault();
         if (uiDrag && uiDrag.id === t.identifier) {
