@@ -243,8 +243,12 @@
     return { move: { x0: s.w - left, x1: s.w }, look: { x0: 0, x1: s.w - left }, w: s.w, h: s.h };
   }
 
+  // 顶部一条留给 HUD（暂停键等），不参与摇杆/视角，点它按 UI 处理
+  var HUD_TOP = 0.12;
+
   function inArea(a, x, y) {
-    return x >= a.x0 && x < a.x1 && y >= 0 && y <= windowSize().h;
+    var s = windowSize();
+    return x >= a.x0 && x < a.x1 && y >= s.h * HUD_TOP && y <= s.h;
   }
 
   var stick, knob, knobBase;
@@ -307,8 +311,8 @@
     if (Math.abs(ny) < dz) ny = 0;
     setKey('KeyD', nx > 0.02);
     setKey('KeyA', nx < -0.02);
-    setKey('KeyW', ny > 0.02);
-    setKey('KeyS', ny < -0.02);
+    setKey('KeyW', ny < -0.02);     // 向上拖 = 前进
+    setKey('KeyS', ny > 0.02);      // 向下拖 = 后退
   }
 
   // ---------------------------------------------------------------- 手势
@@ -484,7 +488,11 @@
     stick.appendChild(knob);
     pad.appendChild(stick);
 
-    [['dt2-fire', '开火', 0], ['dt2-aim', '瞄准', 2], ['dt2-reload', '换弹', 1]].forEach(function (d) {
+    [
+      ['dt2-fire', '开火', { button: 0 }],
+      ['dt2-aim', '瞄准', { button: 2 }],
+      ['dt2-reload', '换弹', { key: 'KeyR' }],
+    ].forEach(function (d) {
       var b = document.createElement('div');
       b.className = 'btn';
       b.id = d[0];
@@ -540,18 +548,26 @@
     });
   }
 
-  function bindHold(btn, button) {
+  // spec: { button: 0/2 } 走鼠标键；{ key: 'KeyR' } 走键盘
+  function bindHold(btn, spec) {
+    function down() {
+      if (spec.key) setKey(spec.key, true);
+      else { warp(HOME.x, HOME.y); mouseButton(spec.button, true); }
+    }
+    function up() {
+      if (spec.key) setKey(spec.key, false);
+      else mouseButton(spec.button, false);
+    }
     btn.addEventListener('touchstart', function (e) {
       e.preventDefault(); e.stopPropagation();
       btn.classList.add('active');
-      warp(HOME.x, HOME.y);          // 光标回世界中心，点开火不会再触发上一个 HUD 按钮
-      mouseButton(button, true);
+      down();
     }, { passive: false });
     ['touchend', 'touchcancel'].forEach(function (t) {
       btn.addEventListener(t, function (e) {
         e.preventDefault(); e.stopPropagation();
         btn.classList.remove('active');
-        mouseButton(button, false);
+        up();
       }, { passive: false });
     });
   }
