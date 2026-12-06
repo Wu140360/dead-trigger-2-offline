@@ -51,7 +51,7 @@
     woken = true;
     var cx = Math.round((window.innerWidth || 960) / 2);
     var cy = Math.round((window.innerHeight || 540) / 2);
-    moveMouse(cx, cy);
+    warp(cx, cy);
     mouseButton(0, true, cx, cy);
     setTimeout(function () { mouseButton(0, false, cx, cy); }, 60);
     console.log('[touch] wake (click)');
@@ -73,13 +73,11 @@
     padVisible(inMission);
     if (inMission) {
       // 新关卡开始：把合成光标放到屏幕中心，第一条位移才不会从 (0,0) 跳进来被引擎丢弃
-      mx = Math.round((window.innerWidth || 960) / 2);
-      my = Math.round((window.innerHeight || 540) / 2);
+      setHome();
       // 三个计数器要一起归零：只把 posX 对齐到 intX 会让它们卡死在同一整数上，
       // 之后每帧都算不出位移（表现就是进关卡后好一会儿转不动）
       posX = 0; posY = 0; intX = 0; intY = 0;
-      var canvas = document.getElementById('canvas');
-      if (canvas) canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: mx, clientY: my, bubbles: true }));
+      warp(mx, my);
     }
     console.log('[touch] inMission = ' + inMission);
   }
@@ -106,7 +104,26 @@
   }
   function releaseAll() { ['KeyW', 'KeyA', 'KeyS', 'KeyD'].forEach(function (k) { setKey(k, false); }); }
 
-  var mx = 0, my = 0;
+  var mx = 0, my = 0;                       // 引擎当前光标位置
+  var HOME = { x: 0, y: 0 };                // 世界锚点（屏幕中心）：开火/视角都在这
+
+  function setHome() {
+    HOME.x = Math.round((window.innerWidth || 960) / 2);
+    HOME.y = Math.round((window.innerHeight || 540) / 2);
+    mx = HOME.x; my = HOME.y;
+  }
+  // 只挪位置、不产生视角位移（实测引擎只读 movementX，所以 movementX=0 完全不动视角）
+  function warp(x, y) {
+    var canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    var e = new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true, cancelable: true });
+    try {
+      Object.defineProperty(e, 'movementX', { get: function () { return 0; } });
+      Object.defineProperty(e, 'movementY', { get: function () { return 0; } });
+    } catch (err) {}
+    canvas.dispatchEvent(e);
+    mx = x; my = y;
+  }
   // 触摸的采样率取决于手指移动速度：慢慢滑时每秒可能只有十几条事件。
   // 另外引擎按整数像素算位移，亚像素会被直接丢掉（表现为"慢速划不动"）。
   // 这里做两件事：把位移摊到每帧、并且保证每帧至少走 1 个整数像素。
@@ -148,7 +165,6 @@
     if (!dx && !dy) return;
     var canvas = document.getElementById('canvas');
     if (!canvas) return;
-    mx += dx; my += dy;
     var e = new MouseEvent('mousemove', { clientX: mx, clientY: my, bubbles: true, cancelable: true });
     try {
       Object.defineProperty(e, 'movementX', { get: function () { return dx; } });
@@ -158,13 +174,7 @@
     dbgStat.look++; dbgStat.last = Math.round(dx * 10) / 10;
   }
 
-  function moveMouse(x, y) {
-    var canvas = document.getElementById('canvas');
-    if (!canvas) return;
-    var e = new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true, cancelable: true });
-    canvas.dispatchEvent(e);
-    mx = x; my = y;
-  }
+
   function mouseButton(button, down, x, y) {
     var canvas = document.getElementById('canvas');
     if (!canvas) return;
@@ -304,6 +314,7 @@
     btn.addEventListener('touchstart', function (e) {
       e.preventDefault(); e.stopPropagation();
       btn.classList.add('active');
+      warp(HOME.x, HOME.y);        // 光标回世界中心，点开火不会再触发刚才那个 UI
       mouseButton(button, true);
     }, { passive: false });
     ['touchend', 'touchcancel'].forEach(function (t) {
@@ -518,7 +529,7 @@
       if (pinch) { updatePinch(e); continue; }
       if (!uiDrag || uiDrag.id !== t.identifier) {
         uiDrag = { id: t.identifier, x: a.x0, y: a.y0, downSent: false };
-        moveMouse(a.x0, a.y0);
+        warp(a.x0, a.y0);
         mouseButton(0, true, a.x0, a.y0);
         uiDrag.downSent = true;
       }
@@ -584,12 +595,16 @@
     if (countRole('ui') < 2) pinch = null;
   }
 
-  // 按下与抬起必须隔一帧：同一帧内的 down/up 引擎不认（长按才生效就是这个原因）
+  // 点 UI：把光标挪到目标点 → 按下 → 隔一帧抬起 → 回到锚点
+  // （按下与抬起必须跨帧，同一帧内引擎不认；回锚点不产生视角位移，所以不会甩镜头）
   function tap(x, y) {
-    moveMouse(x, y);
+    warp(x, y);
     setTimeout(function () {
       mouseButton(0, true, x, y);
-      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
+      setTimeout(function () {
+        mouseButton(0, false, x, y);
+        warp(HOME.x, HOME.y);
+      }, 60);
     }, 0);
   }
 
