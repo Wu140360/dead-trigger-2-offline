@@ -42,25 +42,27 @@
   // 状态由 ui.js 统一轮询（GET /api/game/state），这里只接收通知
   var inMission = false;
 
-  // 实测只有"一次鼠标按下"能让引擎接上相机（W 轻点不行，只会让角色走一步）。
-  // 每次进关卡只补一次，位置在屏幕中心，且保证 mouseup 一定发出，避免卡住持续开火。
-  var woken = false;
+  // 实测：点击不能解锁相机；"移动摇杆后才能转视角"。所以开一个 250ms 的 W，
+  // 让角色真正走起来（约 0.3 米），据此触发游戏"玩家已操作→相机接管"的状态。
+  // 允许两次：加载期那一次可能被引擎丢弃，玩家真正划视角时再补一次
+  var wakeCount = 0;
 
-  function wake() {
-    if (!inMission || woken) return;
-    woken = true;
-    var cx = Math.round((window.innerWidth || 960) / 2);
-    var cy = Math.round((window.innerHeight || 540) / 2);
-    warp(cx, cy);
-    mouseButton(0, true, cx, cy);
-    setTimeout(function () { mouseButton(0, false, cx, cy); }, 60);
-    console.log('[touch] wake (click)');
+  function wake(force) {
+    if (!inMission) return;
+    if (force ? wakeCount >= 2 : wakeCount >= 1) return;
+    wakeCount++;
+    var heldW = !!held.KeyW;
+    setKey('KeyW', true);
+    setTimeout(function () {
+      if (!heldW) setKey('KeyW', false);
+      console.log('[touch] wake (W 250ms)');
+    }, 250);
   }
 
   function onMissionChange(v) {
     inMission = !!v;
     if (inMission) {
-      woken = false;
+      wakeCount = 0;
       firstSoundAt = 0;
       hookAudio();                      // 有声音时是最准的信号
       watchRender();                    // 没声音（Android Edge）时靠渲染量
@@ -517,7 +519,7 @@
       a.x = t.clientX; a.y = t.clientY;
       if (a.role === 'stick') { moveStick(a); continue; }
       if (a.role === 'look') {
-        wake();   // 玩家已在战斗里划视角，此时补一次最有效
+        wake(true);   // 玩家已在战斗里划视角，此时补一次
         // 起手那几像素不能吞掉，否则慢速拖动要划一段才开始转
         var gx = a.dragged && !a.sent ? (t.clientX - a.x0) : dx;
         var gy = a.dragged && !a.sent ? (t.clientY - a.y0) : dy;
@@ -602,8 +604,10 @@
     setTimeout(function () {
       mouseButton(0, true, x, y);
       setTimeout(function () {
+        // 不能在这里把光标挪走：引擎在 mouseup 之后才结算 click，
+        // 位置一離開按钮就被判定为"没点中"（松手只高亮、不触发）。
+        // 开火/瞄准按下前会自己回到 HOME，所以光标停在 UI 上不会影响射击。
         mouseButton(0, false, x, y);
-        warp(HOME.x, HOME.y);
       }, 60);
     }, 0);
   }
