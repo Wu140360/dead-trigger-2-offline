@@ -435,15 +435,23 @@
         hideStick();
         releaseAll();
         // 没拖动就抬手指 = 想点 UI（例如暂停菜单里的"游戏结束"），补一次点击
-        if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
+        if (!a.dragged) {
+          e.preventDefault();
+          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); enterMenuMode(); }
+          else { exitMenuMode(); tap(a.x0, a.y0); }
+        }
       }
       else if (a.role === 'look') {
         if (!a.dragged) {
           if (!firstTapDone) { firstTapDone = true; }   // 每关第一下放行，让引擎"预热"
-          else { e.preventDefault(); tap(a.x0, a.y0); }
+          else { e.preventDefault(); tap(a.x0, a.y0); exitMenuMode(); }
         }
       } else {
-        if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
+        if (!a.dragged) {
+          e.preventDefault();
+          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); enterMenuMode(); }
+          else { exitMenuMode(); tap(a.x0, a.y0); }
+        }
         else if (uiDrag && uiDrag.id === t.identifier) mouseButton(0, false, t.clientX, t.clientY);
       }
     }
@@ -451,40 +459,33 @@
   }
 
 
-  // ---------------------------------------------------------------- 暂停检测
-  // 游戏暂停后只渲染 UI，draw call 会从战斗时的数百掉到几十。
-  // 用它判断"是否在菜单里"，把动作按钮收起来，免得挡住"游戏结束/选项"这些按钮。
-  var drawCount = 0, glHooked = false, paused = false, lowSamples = 0;
+  // ---------------------------------------------------------------- 菜单态
+  // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
+  // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
+  var menuMode = false, menuTimer = null;
 
-  function hookGL() {
-    if (glHooked) return;
-    var protos = [window.WebGLRenderingContext && WebGLRenderingContext.prototype,
-                  window.WebGL2RenderingContext && WebGL2RenderingContext.prototype];
-    protos.forEach(function (proto) {
-      if (!proto || proto.__dt2Hook) return;
-      proto.__dt2Hook = true;
-      glHooked = true;
-      var de = proto.drawElements, da = proto.drawArrays;
-      if (de) proto.drawElements = function (m, c, t, o) { drawCount++; return de.call(this, m, c, t, o); };
-      if (da) proto.drawArrays = function (m, f, c) { drawCount++; return da.call(this, m, f, c); };
-    });
+  function enterMenuMode() {
+    if (menuMode) return;
+    menuMode = true;
+    if (pad) pad.classList.add('paused');
+    hideStick();
+    releaseAll();
+    console.log('[touch] 进入菜单态，收起动作按钮');
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(exitMenuMode, 15000);      // 兜底
+  }
+  function exitMenuMode() {
+    if (!menuMode) return;
+    menuMode = false;
+    clearTimeout(menuTimer);
+    if (pad) pad.classList.remove('paused');
+    console.log('[touch] 退出菜单态，恢复动作按钮');
   }
 
-  function watchPause() {
-    hookGL();
-    setInterval(function () {
-      var n = drawCount;
-      drawCount = 0;
-      if (!inMission || !pad) return;
-      if (n > 0 && n < 120) lowSamples++; else lowSamples = 0;
-      var next = lowSamples >= 2;          // 连续两次都很低才算暂停
-      if (next !== paused) {
-        paused = next;
-        pad.classList.toggle('paused', paused);
-        if (paused) { hideStick(); releaseAll(); }
-        console.log('[touch] 画面切到 UI（暂停/菜单）：按钮' + (paused ? '已收起' : '已恢复'));
-      }
-    }, 600);
+  // 暂停键位置：左上角（按截图实测 x≈28~92 / y≈22~78）
+  function inPauseZone(x, y) {
+    var s = windowSize();
+    return x < s.w * 0.18 && y < s.h * HUD_TOP + 6;
   }
 
   // ---------------------------------------------------------------- 动作按钮
@@ -674,7 +675,6 @@
     setHome();
     buildPad();
 
-    watchPause();
     document.addEventListener('touchstart', onStart, { capture: true, passive: true });
     document.addEventListener('touchmove', onMove, { capture: true, passive: false });
     document.addEventListener('touchend', onEnd, { capture: true, passive: false });
