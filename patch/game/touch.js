@@ -244,7 +244,8 @@
   }
 
   // 顶部一条留给 HUD（暂停键等），不参与摇杆/视角，点它按 UI 处理
-  var HUD_TOP = 0.12;
+  // 按截图实测：暂停键 y≈22~78（483 高）≈16%，取 17% 盖住整个按钮
+  var HUD_TOP = 0.17;
 
   function inArea(a, x, y) {
     var s = windowSize();
@@ -430,7 +431,12 @@
       var t = e.changedTouches[i], a = active[t.identifier];
       delete active[t.identifier];
       if (!a) continue;
-      if (a.role === 'stick') { hideStick(); releaseAll(); }
+      if (a.role === 'stick') {
+        hideStick();
+        releaseAll();
+        // 没拖动就抬手指 = 想点 UI（例如暂停菜单里的"游戏结束"），补一次点击
+        if (!a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
+      }
       else if (a.role === 'look') {
         if (!a.dragged) {
           if (!firstTapDone) { firstTapDone = true; }   // 每关第一下放行，让引擎"预热"
@@ -442,6 +448,43 @@
       }
     }
     if (e.touches.length < 2) pinch = null;
+  }
+
+
+  // ---------------------------------------------------------------- 暂停检测
+  // 游戏暂停后只渲染 UI，draw call 会从战斗时的数百掉到几十。
+  // 用它判断"是否在菜单里"，把动作按钮收起来，免得挡住"游戏结束/选项"这些按钮。
+  var drawCount = 0, glHooked = false, paused = false, lowSamples = 0;
+
+  function hookGL() {
+    if (glHooked) return;
+    var protos = [window.WebGLRenderingContext && WebGLRenderingContext.prototype,
+                  window.WebGL2RenderingContext && WebGL2RenderingContext.prototype];
+    protos.forEach(function (proto) {
+      if (!proto || proto.__dt2Hook) return;
+      proto.__dt2Hook = true;
+      glHooked = true;
+      var de = proto.drawElements, da = proto.drawArrays;
+      if (de) proto.drawElements = function (m, c, t, o) { drawCount++; return de.call(this, m, c, t, o); };
+      if (da) proto.drawArrays = function (m, f, c) { drawCount++; return da.call(this, m, f, c); };
+    });
+  }
+
+  function watchPause() {
+    hookGL();
+    setInterval(function () {
+      var n = drawCount;
+      drawCount = 0;
+      if (!inMission || !pad) return;
+      if (n > 0 && n < 120) lowSamples++; else lowSamples = 0;
+      var next = lowSamples >= 2;          // 连续两次都很低才算暂停
+      if (next !== paused) {
+        paused = next;
+        pad.classList.toggle('paused', paused);
+        if (paused) { hideStick(); releaseAll(); }
+        console.log('[touch] 画面切到 UI（暂停/菜单）：按钮' + (paused ? '已收起' : '已恢复'));
+      }
+    }, 600);
   }
 
   // ---------------------------------------------------------------- 动作按钮
@@ -462,6 +505,7 @@
     'background:rgba(10,12,14,.42);color:#f0e2bd;display:flex;align-items:center;justify-content:center;',
     'font-size:13px;user-select:none;transition:background .08s}',
     '#dt2-pad .btn.active{background:rgba(214,178,92,.65);color:#1a1408}',
+    '#dt2-pad.paused .btn,#dt2-pad.paused #dt2-stick{display:none}',
     '#dt2-pad .handle{position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:3px;',
     'background:#7fd;opacity:.9;display:none}',
     '#dt2-pad.editing .btn .handle{display:block}',
@@ -630,6 +674,7 @@
     setHome();
     buildPad();
 
+    watchPause();
     document.addEventListener('touchstart', onStart, { capture: true, passive: true });
     document.addEventListener('touchmove', onMove, { capture: true, passive: false });
     document.addEventListener('touchend', onEnd, { capture: true, passive: false });
