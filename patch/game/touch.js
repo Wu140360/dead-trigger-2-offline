@@ -434,12 +434,6 @@
       if (a.role === 'stick') {
         hideStick();
         releaseAll();
-        // 没拖动就抬手指 = 想点 UI（例如暂停菜单里的"游戏结束"），补一次点击
-        if (!a.dragged) {
-          e.preventDefault();
-          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); enterMenuMode(); }
-          else { exitMenuMode(); tap(a.x0, a.y0); }
-        }
       }
       else if (a.role === 'look') {
         if (!a.dragged) {
@@ -468,6 +462,7 @@
     if (menuMode) return;
     menuMode = true;
     if (pad) pad.classList.add('paused');
+    if (stick) stick.style.display = 'none';
     hideStick();
     releaseAll();
     console.log('[touch] 进入菜单态，收起动作按钮');
@@ -479,13 +474,15 @@
     menuMode = false;
     clearTimeout(menuTimer);
     if (pad) pad.classList.remove('paused');
+    applyStickScheme();
     console.log('[touch] 退出菜单态，恢复动作按钮');
   }
 
-  // 暂停键位置：左上角（按截图实测 x≈28~92 / y≈22~78）
+  // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
   function inPauseZone(x, y) {
     var s = windowSize();
-    return x < s.w * 0.18 && y < s.h * HUD_TOP + 6;
+    return x >= s.w * 0.026 - 6 && x <= s.w * 0.086 + 6 &&
+           y >= s.h * 0.045 - 6 && y <= s.h * 0.161 + 6;
   }
 
   // ---------------------------------------------------------------- 动作按钮
