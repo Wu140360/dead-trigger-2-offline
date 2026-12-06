@@ -42,28 +42,32 @@
   // 状态由 ui.js 统一轮询（GET /api/game/state），这里只接收通知
   var inMission = false;
 
-  // 实测：进关卡后先动一下摇杆或开一枪，视角才能转——说明引擎要收到一次
-  // 真正的"操作事件"才把相机接上。这里在关卡开始时补一次点击（就是用户手动做的
-  // 开一枪那一下），位置在屏幕中心，不落在任何 UI 上。
-  var wakeDone = { timer: false, loaded: false, audio: false, render: false, first: false, gesture: false };
-  function wakeInput(tag) {
-    if (!inMission || wakeDone[tag]) return;
-    wakeDone[tag] = true;
-    mouseButton(0, true, mx, my);
-    setTimeout(function () { mouseButton(0, false, mx, my); }, 60);
-    console.log('[touch] wake input (click at ' + Math.round(mx) + ',' + Math.round(my) + ')');
+  // 实测：进关卡后要先有一次"操作事件"引擎才接上相机（桌面是点一下鼠标锁指针）。
+  // 用 45ms 的 W 轻点触发：不放枪、不切枪，位移几乎看不出，且走 setKey 保持状态一致。
+  // W 轻点是无害的（位移几厘米、不放枪），所以允许补几次：
+  // 加载期间的那几下会被引擎丢掉，玩家真正划视角时再补一下即可。
+  var wakeCount = 0, WAKE_MAX = 5;
+
+  function wake(force) {
+    if (!inMission) return;
+    if (!force && wakeCount >= WAKE_MAX) return;
+    if (wakeCount >= 8) return;
+    wakeCount++;
+    var heldW = !!held.KeyW;
+    setKey('KeyW', true);
+    setTimeout(function () { if (!heldW) setKey('KeyW', false); }, 45);
+    console.log('[touch] wake #' + wakeCount);
   }
 
   function onMissionChange(v) {
     inMission = !!v;
     if (inMission) {
-      wakeDone.timer = false; wakeDone.loaded = false; wakeDone.audio = false;
-      wakeDone.render = false; wakeDone.first = false; wakeDone.gesture = false;
+      wakeCount = 0;
       firstSoundAt = 0;
       hookAudio();                      // 有声音时是最准的信号
       watchRender();                    // 没声音（Android Edge）时靠渲染量
       watchLoad();                                        // 等资源加载完
-      setTimeout(function () { wakeInput('timer'); }, 1200);   // 兜底
+      setTimeout(function () { wake(); }, 1200);   // 兜底
     } else {
       stopWatch();
       if (renderTimer) { clearInterval(renderTimer); renderTimer = null; }
@@ -348,7 +352,7 @@
           if (inMission && !firstSoundAt) {
             firstSoundAt = Date.now();
             console.log('[touch] first sound after missionStart');
-            setTimeout(function () { wakeInput('audio'); }, 250);
+            setTimeout(function () { wake(); }, 250);
           }
           return origStart.apply(this, arguments);
         };
@@ -393,7 +397,7 @@
       if (n >= 400) {                     // 400 次/600ms ≈ 3D 场景在渲染
         clearInterval(timer);
         console.log('[touch] battle rendering (' + n + ' draw calls/600ms)');
-        wakeInput('render');
+        wake();
       }
     }, 600);
     renderTimer = timer;
@@ -411,7 +415,7 @@
       // 资源不再增加，且本关确实加载过东西（或等了 6 秒），就认为进战斗了
       if ((still >= 2 && now > base) || ticks >= 20) {
         stopWatch();
-        wakeInput('loaded');
+        wake();
         console.log('[touch] level ready (assets +' + (now - base) + ', ' + (ticks * 300) + 'ms)');
       }
     }, 300);
@@ -453,7 +457,7 @@
     if (isOwnUI(e.target)) return;
     // 进入战斗后的第一次触摸就补那一次点击（等价于玩家手动"先开一枪/先推摇杆"），
     // 不用等定时器，也不用等他先划视角
-    wakeInput('first');
+    wake();
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
       if (e.target && e.target.classList && e.target.classList.contains('btn')) continue;
@@ -503,7 +507,7 @@
       a.x = t.clientX; a.y = t.clientY;
       if (a.role === 'stick') { moveStick(a); continue; }
       if (a.role === 'look') {
-        wakeInput('gesture');   // 玩家已在战斗里划视角，此时补一次最有效
+        wake(true);   // 玩家已在战斗里划视角，此时补一次最有效
         // 起手那几像素不能吞掉，否则慢速拖动要划一段才开始转
         var gx = a.dragged && !a.sent ? (t.clientX - a.x0) : dx;
         var gy = a.dragged && !a.sent ? (t.clientY - a.y0) : dy;
@@ -581,12 +585,17 @@
     if (countRole('ui') < 2) pinch = null;
   }
 
+  // 点击要在"目标坐标"上按下抬起，但引擎的命中判定用的是最后一次 mousemove 的位置。
+  // 点完必须把位置还原，否则下一次点开火会被当成点在刚才那个 UI 上（表现为反复切枪/扔雷）。
+  var tapBusy = false;
   function tap(x, y) {
+    var px = mx, py = my;
+    tapBusy = true;
     moveMouse(x, y);
-    setTimeout(function () {
-      mouseButton(0, true, x, y);
-      setTimeout(function () { mouseButton(0, false, x, y); }, 60);
-    }, 0);
+    mouseButton(0, true, x, y);
+    mouseButton(0, false, x, y);
+    moveMouse(px, py);          // 同一帧内还原，位置差分抵消
+    tapBusy = false;
   }
 
   function showStick(x, y) {
