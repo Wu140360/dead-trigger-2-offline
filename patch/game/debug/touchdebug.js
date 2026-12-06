@@ -11,7 +11,8 @@
 
   var panel = document.createElement('div');
   panel.id = 'dt2-adebug';
-  panel.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:8px 10px;border-radius:4px;' +
+  // 避开左上角的暂停键：面板放到 HUD 条下方
+  panel.style.cssText = 'position:fixed;left:8px;top:22%;z-index:99;padding:8px 10px;border-radius:4px;' +
     'background:rgba(0,0,0,.78);color:#8ef;font:12px/1.5 monospace;white-space:pre';
   document.body.appendChild(panel);
 
@@ -28,12 +29,14 @@
 
   function paint() {
     var s = window.DT2Input.stats();
+    var a = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats() : {};
     var text =
       'mode  : ' + s.mode + (s.inMission ? ' · 关卡内' : ' · 关卡外') +
       '\nlook  : ' + s.look + ' 次  lastΔ ' + s.last +
       '\nkeys  : ' + s.keys +
       '\nmouse : ' + s.mx + ',' + s.my +
-      '\nstick : ' + s.stick + '  sens ' + s.sens;
+      '\nstick : ' + s.scheme + '  sens ' + s.sens + '  split ' + Math.round(s.split * 100) + '%' +
+      '\naudio : start ' + (a.starts || 0) + ' / stop ' + (a.stops || 0);
     if (panel.firstChild && panel.firstChild.nodeType === 3) panel.firstChild.nodeValue = text;
     else panel.insertBefore(document.createTextNode(text), panel.firstChild);
   }

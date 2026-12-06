@@ -458,26 +458,6 @@
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
   var menuMode = false, menuTimer = null;
 
-  function enterMenuMode() {
-    if (menuMode) return;
-    menuMode = true;
-    if (pad) pad.classList.add('paused');
-    if (stick) stick.style.display = 'none';
-    hideStick();
-    releaseAll();
-    console.log('[touch] 进入菜单态，收起动作按钮');
-    clearTimeout(menuTimer);
-    menuTimer = setTimeout(exitMenuMode, 15000);      // 兜底
-  }
-  function exitMenuMode() {
-    if (!menuMode) return;
-    menuMode = false;
-    clearTimeout(menuTimer);
-    if (pad) pad.classList.remove('paused');
-    applyStickScheme();
-    console.log('[touch] 退出菜单态，恢复动作按钮');
-  }
-
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
   function inPauseZone(x, y) {
     var s = windowSize();

@@ -24,6 +24,8 @@
     decoded: 0,      // 内置解码成功次数
     cacheHits: 0,
     failed: 0,       // 内置解码也失败
+    starts: 0,       // 音频源开始播放次数
+    stops: 0,        // 音频源被显式停止次数（暂停时游戏会把正在播的全停掉）
   };
 
   var nativeAac = null;    // null=未知 / true=可用 / false=不可用
@@ -63,6 +65,25 @@
   }
 
   // ------------------------------------------------------------------ 解码
+  // 统计 WebAudio 的播放/停止：暂停游戏会把正在播的音源全部 stop，
+  // 这是页面侧唯一能观测到的"暂停"副作用。
+  (function hookAudioCounters() {
+    try {
+      var ABSN = window.AudioBufferSourceNode;
+      if (!ABSN || !ABSN.prototype || ABSN.prototype.__dt2Count) return;
+      var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
+      if (st) ABSN.prototype.start = function () {
+        stat.starts++;
+        return st.apply(this, arguments);
+      };
+      if (sp) ABSN.prototype.stop = function () {
+        stat.stops++;
+        return sp.apply(this, arguments);
+      };
+      ABSN.prototype.__dt2Count = true;
+    } catch (e) {}
+  })();
+
   function getDecoder() {
     var lib = window['aac-decoder'];
     if (!lib || !lib.AACDecoder) return Promise.reject(new Error('aac-decoder 未加载'));
@@ -266,7 +287,7 @@
     nativeAac: function () { return nativeAac; },
     stats: function () {
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
-               cacheHits: stat.cacheHits, failed: stat.failed };
+               cacheHits: stat.cacheHits, failed: stat.failed, starts: stat.starts, stops: stat.stops };
     },
     resume: function () { resume('manual'); },
     beep: beep,
