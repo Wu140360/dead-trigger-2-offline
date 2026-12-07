@@ -523,8 +523,7 @@
     hideStick();
     releaseAll();
     console.log('[touch] 确认已打开暂停界面 → 收起按键与摇杆');
-    clearTimeout(menuTimer);
-    menuTimer = setTimeout(function () { exitMenuMode('timeout'); }, 20000);
+    // 不设定时兜底（调试期间会干扰观察）；需要时再打开
   }
 
   // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
