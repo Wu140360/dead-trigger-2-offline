@@ -539,7 +539,7 @@
     try { st = SND(); } catch (e) {}
     logEv('menu-enter', { reason: reason || 'tap', sfx: st.sfx, music: st.music, clicks: st.clickSounds });
     enterSfx = sfxCount(); enterDebt = sfxDebt();
-    enterMusic = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats().music : 0;
+    enterMusic = musicCount();
     menuMode = true;
     if (pad) pad.classList.add('paused');
     if (stick) stick.style.display = 'none';
@@ -608,7 +608,7 @@
   function checkResumeInner(via) {
     // 点击音已在 audio.js 里按指纹剔除，这里的 sfx/music 增量都来自游戏本身
     var dSfx = sfxCount() - enterSfx;
-    var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
+    var dMusic = musicCount() - enterMusic;
     if (dSfx >= 1 || dMusic >= 1) {
       var det = [];
       try {
