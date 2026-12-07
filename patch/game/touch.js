@@ -485,7 +485,6 @@
   // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
   var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
-  var sfxPerTap = 3;        // 实测：一次点击固定 3 次音效（按下 2 + 抬起 1），关卡内外一致
 
   function sfxCount() {
     var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
@@ -519,27 +518,29 @@
   // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
   // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
   // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
+  function musicCount() {
+    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
+    return a ? a.music : 0;
+  }
+
+  // 点暂停键：合成点击后观察 250ms。
+  // 点击音（0.046s）和内部静音 ping 都已在 audio.js 里剔除，
+  // 所以这 250ms 内只要出现任何 sfx/music，就说明游戏还在出声、没进入暂停。
   function pauseTap(x, y) {
-    logEv('pause-tap', { x: Math.round(x), y: Math.round(y), sfx: sfxCount(), debt: sfxDebt() });
+    var sfx0 = sfxCount(), music0 = musicCount();
+    logEv('pause-tap', { x: Math.round(x), y: Math.round(y) });
     tap(x, y);
     setTimeout(function () {
       if (!inMission || menuMode) { logEv('pause-skip', { inMission: inMission, menu: menuMode }); return; }
-      var s0 = sfxCount(), d0 = sfxDebt();
-      setTimeout(function () {
-        if (!inMission || menuMode) return;
-        var dSfx = sfxCount() - s0, dDebt = sfxDebt() - d0;
-        var excess = dSfx - dDebt;
-        logEv('pause-check', { excess: excess, dSfx: dSfx, dDebt: dDebt });
-        if (excess <= 2) enterMenuMode('quiet-700ms(excess=' + excess + ')');
-        else logEv('pause-miss', { excess: excess });
-      }, 700);
-    }, 300);
+      var dSfx = sfxCount() - sfx0, dMusic = musicCount() - music0;
+      if (dSfx === 0 && dMusic === 0) {
+        enterMenuMode('silent-250ms');
+      } else {
+        logEv('pause-miss', { dSfx: dSfx, dMusic: dMusic });
+      }
+    }, 250);
   }
 
-  // 菜单态下每 250ms 核对一次；用累计口径（自进入菜单起算），
-  // 这样一次点击的 2+1 次音效不会被窗口边界拆开而误判。
-  // 实测：暂停界面本身完全不出声，只有点击产生的 2+1 次音效。
-  // 所以"扣掉点击后的净增 ≥1"就是干净的恢复信号（累计口径，不受窗口边界影响）。
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
   function checkResume(via) {
     if (!menuMode || !inMission) return;
