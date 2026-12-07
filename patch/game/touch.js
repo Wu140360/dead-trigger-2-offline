@@ -219,6 +219,7 @@
 
   function tap(x, y) {
     tapCount++;
+    if (window.DT2Audio && window.DT2Audio.markClick) window.DT2Audio.markClick(260);
     warp(x, y);
     setTimeout(function () {
       mouseButton(0, true, x, y);
@@ -489,12 +490,13 @@
     return a ? a.sfx : 0;
   }
 
-  var enterSfx = 0, enterDebt = 0;
+  var enterSfx = 0, enterDebt = 0, enterMusic = 0;
 
   function enterMenuMode(reason) {
     if (menuMode) return;
     logEv('menu-enter', { reason: reason || 'tap' });
     enterSfx = sfxCount(); enterDebt = sfxDebt();
+    enterMusic = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats().music : 0;
     menuMode = true;
     if (pad) pad.classList.add('paused');
     if (stick) stick.style.display = 'none';
@@ -531,9 +533,11 @@
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
   setInterval(function () {
     if (!menuMode || !inMission) return;
-    var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
-    if (excess >= 1) {
-      logEv('resume-by-sfx', { excess: excess, via: 'poll250' });
+    // 点击音已在 audio.js 里按时间窗剔除，这里的 sfx/music 增量都来自游戏本身
+    var dSfx = sfxCount() - enterSfx;
+    var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
+    if (dSfx >= 1 || dMusic >= 1) {
+      logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: 'poll250' });
       exitMenuMode('sfx-resume');
     }
   }, 250);

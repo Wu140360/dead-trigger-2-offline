@@ -26,6 +26,7 @@
     failed: 0,       // 内置解码也失败
     starts: 0,       // 音频源开始播放次数
     stops: 0,        // 音频源被显式停止次数
+    clickSounds: 0,  // 归因为"我们点击"产生的声音（已从 sfx/music 中剔除）
     sfx: 0,          // 短音效（buffer ≤6s 且不循环）开始次数
     music: 0,        // 长音频/循环（背景音乐）开始次数
   };
@@ -78,10 +79,13 @@
       var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
       var recent = [];                // 最近播放明细，排查用
+      var clickUntil = 0;             // 我们刚发过点击的时间窗（窗内的音都算点击音）
       if (st) ABSN.prototype.start = function () {
         stat.starts++;
         try {
           var b = this.buffer, now = (window.performance || Date).now();
+          // 我们刚合成过点击 → 这段时间内起播的声音归属于点击，不计入 sfx/music
+          if (now < clickUntil) { stat.clickSounds++; return st.apply(this, arguments); }
           if (b && b.duration) {
             var prev = seen.get(b);
             // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
@@ -315,5 +319,9 @@
     // 每个音源开始播放时回调（暂停检测用，事件驱动，无需轮询）
     onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
     recent: function () { return recent.slice(); },
+    // 我们发起了点击：接下来 ms 内起播的声音都算点击音
+    markClick: function (ms) {
+      clickUntil = (window.performance || Date).now() + (ms || 200);
+    },
   };
 })();
