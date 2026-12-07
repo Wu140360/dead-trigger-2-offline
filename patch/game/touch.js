@@ -460,6 +460,7 @@
   // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
   var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
+  var sfxPerTap = 3;        // 实测：暂停菜单里点一下屏幕会产生 3 次音效，先按这个基准扣
 
   function sfxCount() {
     var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
@@ -487,8 +488,12 @@
     clearTimeout(menuTimer);
     menuTimer = setTimeout(function () {
       if (!menuMode) return;
-      if ((sfxCount() - menuSfxBase) - (tapCount - menuTapBase) >= 3) {
-        console.log('[touch] 暂停后仍有大量音效 → 未真正暂停，恢复按钮');
+      var dSfx = sfxCount() - menuSfxBase;
+      var dTap = tapCount - menuTapBase;
+      if (dTap > 0 && dSfx > 0) sfxPerTap = Math.max(1, Math.round(dSfx / dTap));  // 自适应
+      var excess = dSfx - dTap * sfxPerTap;
+      if (excess >= 4) {
+        console.log('[touch] 暂停后仍有战斗音效（净增 ' + excess + '）→ 未真正暂停，恢复按钮');
         exitMenuMode();
       } else {
         menuTimer = setTimeout(exitMenuMode, 20000);
