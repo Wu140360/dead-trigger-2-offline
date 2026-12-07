@@ -48,13 +48,15 @@
   function paint() {
     if (!open) return;
     var s = window.DT2Input.stats();
-    var a = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats() : {};
+    var a = (window.DT2Sound && window.DT2Sound.stats) ? window.DT2Sound.stats() : {};
+    var dec = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats() : {};
     body.textContent =
       'mode  : ' + s.mode + (s.inMission ? ' · 关卡内' : ' · 关卡外') +
       '\nlook  : ' + s.look + ' 次  lastΔ ' + s.last +
       '\nkeys  : ' + s.keys + '   mouse ' + s.mx + ',' + s.my +
       '\nstick : ' + s.scheme + '  sens ' + s.sens + '  split ' + Math.round(s.split * 100) + '%' +
       '\naudio : start ' + (a.starts || 0) + ' / stop ' + (a.stops || 0) +
+      '\ndecode: 解出 ' + (dec.decoded || 0) + ' / 缓存 ' + (dec.cacheHits || 0) +
       '\nsfx   : ' + (a.sfx || 0) + '   music ' + (a.music || 0) +
       '\nmenu  : ' + (s.menu ? '收起中' : '正常') + '   debt ' + (s.debt || 0) +
       '\n--- 事件 ---\n' + ((s.ev && s.ev.length) ? s.ev.join('\n') : '-');

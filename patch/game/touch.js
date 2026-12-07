@@ -516,23 +516,27 @@
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
   var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
 
-  function sfxCount() {
-    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
-    return a ? a.sfx : 0;
+  // 声音检测模块（audiodetect.js）；旧版把检测放在 DT2Audio 里，这里做兼容兜底
+  function SND() {
+    var m = window.DT2Sound || window.DT2Audio;
+    return (m && m.stats) ? m.stats() : {};
   }
+  function sfxCount() { return SND().sfx || 0; }
 
 
-  function sfxCount() {
-    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
-    return a ? a.sfx : 0;
+  // 声音检测模块（audiodetect.js）；旧版把检测放在 DT2Audio 里，这里做兼容兜底
+  function SND() {
+    var m = window.DT2Sound || window.DT2Audio;
+    return (m && m.stats) ? m.stats() : {};
   }
+  function sfxCount() { return SND().sfx || 0; }
 
   var enterSfx = 0, enterDebt = 0, enterMusic = 0;
 
   function enterMenuMode(reason) {
     if (menuMode) return;
     var st = {};
-    try { st = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats() : {}; } catch (e) {}
+    try { st = SND(); } catch (e) {}
     logEv('menu-enter', { reason: reason || 'tap', sfx: st.sfx, music: st.music, clicks: st.clickSounds });
     enterSfx = sfxCount(); enterDebt = sfxDebt();
     enterMusic = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats().music : 0;
@@ -548,26 +552,17 @@
   // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
   // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
   // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
-  function musicCount() {
-    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
-    return a ? a.music : 0;
-  }
+  function musicCount() { return SND().music || 0; }
 
   // 点暂停键：合成点击后观察 250ms。
   // 点击音（0.046s）和内部静音 ping 都已在 audio.js 里剔除，
   // 所以这 250ms 内只要出现任何 sfx/music，就说明游戏还在出声、没进入暂停。
-  function lastSoundAt() {
-    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
-    return a ? (a.lastSoundAt || 0) : 0;
-  }
+  function lastSoundAt() { return SND().lastSoundAt || 0; }
 
   // 点暂停键：等"游戏安静下来"再判。
   // 暂停后游戏的所有声音会停，所以"距最近一次游戏声音 ≥300ms"就是可靠的暂停信号；
   // 反过来，没点中时战斗音效不断，安静永远攒不够。
-  function clickSounds() {
-    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
-    return a ? (a.clickSounds || 0) : 0;
-  }
+  function clickSounds() { return SND().clickSounds || 0; }
 
   function pauseTap(x, y) {
     logEv('pause-tap', { x: Math.round(x), y: Math.round(y) });
@@ -616,15 +611,17 @@
     var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
     if (dSfx >= 1 || dMusic >= 1) {
       var det = [];
-      try { det = (window.DT2Audio && window.DT2Audio.recent) ? window.DT2Audio.recent().slice(-3) : []; } catch (e) {}
+      try {
+        var m = window.DT2Sound || window.DT2Audio;
+        det = (m && m.recent) ? m.recent().slice(-3) : [];
+      } catch (e) {}
       logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: via, src: det });
       exitMenuMode('sfx-resume');
     }
   }
   // 事件驱动（毫秒级）+ 250ms 兜底
-  if (window.DT2Audio && window.DT2Audio.onSourceStart) {
-    window.DT2Audio.onSourceStart(function () { checkResume('event'); });
-  }
+  var sndMod = window.DT2Sound || window.DT2Audio;
+  if (sndMod && sndMod.onSourceStart) sndMod.onSourceStart(function () { checkResume('event'); });
   setInterval(function () { checkResume('poll'); }, 250);
 
 
