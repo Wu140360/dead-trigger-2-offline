@@ -588,6 +588,36 @@
     return days ? days + '.' + hms : hms;
   }
   function baseId(id) { return String(id).replace(/\.\d+$/, ''); }
+
+  // 游戏里的时间都是 UTC 的 "YYYY-MM-DD HH:MM:SS"
+  function parseGameTime(t) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(t || ''));
+    if (!m) return 0;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  }
+  // 助剂的时长写在 ID 里：Booster.Damage-1h / -24h / -7d / -Permanent
+  function boosterDurationMs(id) {
+    var m = /-(\d+)([hd])$/.exec(String(id || ''));
+    if (!m) return 0;                       // Permanent 没有时长
+    return (+m[1]) * (m[2] === 'h' ? 3600e3 : 86400e3);
+  }
+  // 到期的助剂自动卸下：效果由"是否装在 Equip.Boosters.*"决定，
+  // 只要还挂着就会一直生效（客户端不会自己清），所以必须在这里收回。
+  function sweepBoosters(u) {
+    var now = Date.now(), list = storageItems(u), changed = [];
+    list.forEach(function (it) {
+      if (!/^Equip\.Boosters\./.test(it.Location || '')) return;
+      var end = parseGameTime(it.EndTime);
+      if (end && end <= now) {
+        it.Location = 'Inventory';
+        delete it.EndTime;
+        if (!(it.Count > 0)) it.Count = 0;
+        changed.push(baseId(it.ItemID));
+      }
+    });
+    if (changed.length) console.log('[server] boosters expired: ' + changed.join(', '));
+    return changed;
+  }
   function findItem(u, name) { return storageItems(u).filter(function (it) { return it.ItemID === name; })[0]; }
   function freeName(u, id) {
     if (!findItem(u, id)) return id;
@@ -685,6 +715,7 @@
   var TIMER_GRACE_MS = 3000;
   function processTimers(u) {
     var now = Date.now() + TIMER_GRACE_MS;
+    sweepBoosters(u);
     Object.keys(queues(u)).forEach(function (npc) {
       var q = queueOf(u, npc);
       while (q.length && q[0].start + q[0].dur * 1000 <= now) completeProduct(u, q.shift());
@@ -711,6 +742,7 @@
     return out;
   }
   function hideoutReply(u) {
+    sweepBoosters(u);
     var changes = evaluateQuests(u);
     save();
     return ok({ User: profileDelta(u, changes) });
@@ -844,6 +876,11 @@
         it.Count -= m.count;
         storageItems(u).push({ ItemID: freeName(u, baseId(it.ItemID)), Count: m.count, Rank: it.Rank, Location: m.to, IsNew: false });
       } else it.Location = m.to;
+      // 助剂装到 Equip.Boosters.* 时补上到期时间
+      if (/^Equip\.Boosters\./.test(String(m.to || '')) && !it.EndTime) {
+        var d = boosterDurationMs(it.ItemID);
+        if (d > 0) it.EndTime = fmtDate(Date.now() + d);
+      }
     });
     autoEquipGadgets(u);
     autoEquipWeapons(u);
