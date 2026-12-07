@@ -13,37 +13,43 @@
 | 画面设置 | `display.js` + `ui.js` | 分辨率（原生/自适应/1080P/2K/4K）、帧率上限、画质 4 档、抗锯齿、全屏 |
 | 触屏操控 | `touch.js` + `controls.js` | 关卡内虚拟摇杆/视角/动作按钮（多指），关卡外轻点=点击、拖动=平移、双指=缩放 |
 | 服务器桥接 | `config.js` `gate.js` `net.js` `server.js` | 登录令牌、云端请求转到 `POST /api/route` |
+| 安卓音频 | `audio.js` `mp4aac.js` `aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有 AAC 解码器；用内置 faad2 接管 `decodeAudioData` |
+| 触屏模拟层 | `touch.js` `controls.js` | 引擎层不支持触摸，在页面层把触摸翻译成 WASD / movementX / 鼠标点击；按游戏 `PlayerControlsTouch` 的左右区模型组织 |
 
 金币不再由客户端发放，改由服务端管理后台操作。
 
 ## 目录结构
 
 ```
-patch/game/            覆盖到游戏 game/ 目录
-  # 桥接（连服务器必需）
-  config.js            后台地址（?api= 可覆盖）
-  gate.js              登录令牌 + 客户端报错上报
-  net.js               云端请求桥接到 POST /api/route
-  server.js            浏览器端运行时（服务端兜底）
+patch/game/
+  index.html           入口页（脚本顺序决定模块加载时机）
 
-  # 界面框架
-  ui.js                面板外壳 + 标准设置接口（DT2UI.section）
-  display.js           画面：分辨率 / 帧率 / 画质 / 抗锯齿 / 全屏
-  controls.js          操作：操控方式 / 摇杆样式 / 按键位置
+  core/                启动与桥接
+    config.js          运行配置
+    net.js             请求拦截/改写
+    gate.js            登录令牌注入
+    server.js          云命令本地实现（存档等）
+    lazydata.js        数据文件懒加载 + 预生成资源选择
 
-  # 输入与画质
-  mousefix.js          鼠标视角跳变修复
-  touch.js             触屏手势：虚拟摇杆 / 视角 / 动作按钮 / 模拟点击
-  quality.js           画质档位（4 档，启动前替换 globalgamemanagers）
-  lazydata.js          原文件 + 画质 hook
+  audio/               音频
+    audio.js           解锁 + decodeAudioData 接管（MP4/AAC → faad2）+ 缓存
+    audiodetect.js     声音检测（分类/指纹/计数/起播回调），与解码解耦
+    mp4aac.js          纯函数：MP4(mp42) → ADTS
+    aac-decoder.js     faad2 wasm（第三方，Apache-2.0）
 
-  index.html           入口页（脚本顺序：桥接 → UnityLoader → 画质 → UI → 功能）
+  input/               输入
+    touch.js           触屏模拟层 + 暂停检测
+    controls.js        「操作」设置页
+    mousefix.js        鼠标视角跳变修复
 
-tools/
-  build_package.py     打平台包（config.json + game_files/）
-  make_config.py       生成 config.json（名称/封面/分类/标签）
-  make_quality_variants.py  生成 4 个画质变体
-.github/workflows/package.yml   自动打包
+  ui/                  界面与画质
+    ui.js              悬浮球面板 + 关卡状态事件
+    display.js         分辨率适配
+    quality.js         画质档位
+
+  debug/               调试工具（?touchdebug / ?audiodiag 时动态加载）
+    touchdebug.js      触屏与暂停判定事件面板（可折叠）
+    audiodiag.js       音频状态面板 + 测试音
 ```
 
 ## 设置面板的接口规范
@@ -83,9 +89,19 @@ DT2UI.section({
 - 点击后默认整块重渲染；如果需要保留滚动位置或特殊处理，把 `refresh` 设为 `false` 自己处理
 - 战斗状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
 
-## 分支约定
+## 相关文档
 
-`main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
+- [触屏与暂停检测](docs/触屏与暂停检测.md)：区域模型、视角/点击合成、暂停判定的完整流程与参数
+
+## 调试工具约定
+
+调试代码不写进功能模块，统一放 `patch/game/debug/`：
+
+- 文件名与 URL 参数同名：`debug/audiodiag.js` ← `?audiodiag`
+- `index.html` 里的加载器按参数动态注入，正常游玩不会加载
+- 功能模块只通过 `window.DT2Audio`（解码）/ `window.DT2Sound`（声音检测）/ `window.DT2Input`（输入）暴露状态，不自己画面板
+
+新增调试工具时，在 `index.html` 的 `want` 表里加一行即可。
 
 ## 分支约定
 

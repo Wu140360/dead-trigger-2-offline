@@ -531,14 +531,14 @@
   }
   function sfxCount() { return SND().sfx || 0; }
 
-  var enterSfx = 0, enterDebt = 0, enterMusic = 0;
+  var enterSfx = 0, enterMusic = 0;
 
   function enterMenuMode(reason) {
     if (menuMode) return;
     var st = {};
     try { st = SND(); } catch (e) {}
     logEv('menu-enter', { reason: reason || 'tap', sfx: st.sfx, music: st.music, clicks: st.clickSounds });
-    enterSfx = sfxCount(); enterDebt = sfxDebt();
+    enterSfx = sfxCount();
     enterMusic = musicCount();
     menuMode = true;
     if (pad) pad.classList.add('paused');
@@ -549,14 +549,8 @@
     // 不设定时兜底（调试期间会干扰观察）；需要时再打开
   }
 
-  // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
-  // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
-  // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
   function musicCount() { return SND().music || 0; }
 
-  // 点暂停键：合成点击后观察 250ms。
-  // 点击音（0.046s）和内部静音 ping 都已在 audio.js 里剔除，
-  // 所以这 250ms 内只要出现任何 sfx/music，就说明游戏还在出声、没进入暂停。
   function lastSoundAt() { return SND().lastSoundAt || 0; }
 
   // 点暂停键：等"游戏安静下来"再判。
@@ -633,13 +627,6 @@
     if (pad) pad.classList.remove('paused');
     applyStickScheme();
     console.log('[touch] 退出菜单态，恢复动作按钮');
-  }
-
-  // 暂停菜单按钮聚集的区域（截图实测 x 0.45~0.95W / y 0.50~0.78H）；
-  // 这里面的点击/拖动不恢复按键，区域外的才认为玩家回到游戏了
-  function inMenuArea(x, y) {
-    var s = windowSize();
-    return x > s.w * 0.42 && x < s.w * 0.97 && y > s.h * 0.46 && y < s.h * 0.82;
   }
 
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
@@ -842,6 +829,18 @@
       if (!inMission) return;
       logEv('state', { menu: menuMode, sfx: sfxCount(), debt: sfxDebt() });
     }, 5000);
+    function releaseAllSilently() {
+      hideStick();
+      releaseAll();
+      active = {};
+      uiDrag = null;
+      pinch = null;
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) releaseAllSilently();
+    });
+    window.addEventListener('blur', releaseAllSilently);
+    window.addEventListener('pagehide', releaseAllSilently);
     document.addEventListener('touchstart', onStart, { capture: true, passive: true });
     document.addEventListener('touchmove', onMove, { capture: true, passive: false });
     document.addEventListener('touchend', onEnd, { capture: true, passive: false });
