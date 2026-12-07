@@ -82,7 +82,7 @@
     'border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);color:#dcdcdc;font:12px/1.2 inherit}',
     '#dt2-panel button.opt:hover{background:rgba(214,178,92,.22)}',
     '#dt2-panel button.opt.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
-    '#dt2-panel .note{color:#8b949b;font-size:11px;margin:-6px 0 10px}',
+    '#dt2-panel .note{color:#8b949b;font-size:11px;margin:-6px 0 10px;white-space:pre-line;line-height:1.5}',
     '#dt2-panel .range-row{align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:10px}',
     '#dt2-panel .range-row input[type=range]{flex:1;min-width:0;height:22px;touch-action:none;accent-color:#c8a24a}',
     '#dt2-panel .range-row input[type=number]{width:58px;padding:3px 4px;border-radius:3px;',
