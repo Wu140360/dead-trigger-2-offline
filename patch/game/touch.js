@@ -403,9 +403,9 @@
       if (!a.dragged) {
         if (Math.abs(t.clientX - a.x0) + Math.abs(t.clientY - a.y0) < DRAG_ON) continue;
         a.dragged = true;
-        if (menuMode && inMission) {
-          // 在菜单态里开始拖动 = 玩家已经在操作游戏，立刻恢复按键并接管这次拖动
-          exitMenuMode('drag');
+        if (menuMode && inMission && !inMenuArea(a.x0, a.y0)) {
+          // 在菜单区域外开始拖动 = 玩家已经在操作游戏（菜单只会点不会往边上拖）
+          exitMenuMode('drag-outside');
           var a2 = areas();
           if (countRole('look') === 0 && inArea(a2.look, a.x0, a.y0)) a.role = 'look';
           else if (countRole('stick') === 0 && inArea(a2.move, a.x0, a.y0)) { a.role = 'stick'; showStick(a.x0, a.y0); }
@@ -484,6 +484,7 @@
             if (menuMode) { exitMenuMode(); tap(a.x0, a.y0); }
             else pauseTap(a.x0, a.y0);
           } else {
+            if (menuMode && !inMenuArea(a.x0, a.y0)) exitMenuMode('tap-outside');
             tap(a.x0, a.y0);
           }
         }
@@ -560,6 +561,13 @@
     if (pad) pad.classList.remove('paused');
     applyStickScheme();
     console.log('[touch] 退出菜单态，恢复动作按钮');
+  }
+
+  // 暂停菜单按钮聚集的区域（截图实测 x 0.45~0.95W / y 0.50~0.78H）；
+  // 这里面的点击/拖动不恢复按键，区域外的才认为玩家回到游戏了
+  function inMenuArea(x, y) {
+    var s = windowSize();
+    return x > s.w * 0.42 && x < s.w * 0.97 && y > s.h * 0.46 && y < s.h * 0.82;
   }
 
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
