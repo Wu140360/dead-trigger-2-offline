@@ -24,8 +24,17 @@
     decoded: 0,      // 内置解码成功次数
     cacheHits: 0,
     failed: 0,       // 内置解码也失败
+    starts: 0,       // 音频源开始播放次数
+    stops: 0,        // 音频源被显式停止次数
+    clickSounds: 0,  // 归因为点击/UI 音的声音（已从 sfx/music 中剔除）
+    uiSounds: 0,     // 按指纹识别出的 UI 音种类数
+    internal: 0,     // 内部静音 ping 等非游戏声音
+    sfx: 0,          // 短音效（buffer ≤6s 且不循环）开始次数
+    music: 0,        // 长音频/循环（背景音乐）开始次数
   };
 
+  var recent = [];         // 最近播放明细（模块级，供 DT2Audio.recent() 读取）
+  var lastSoundAt = 0;     // 最近一次"真正的游戏声音"（非点击音、非内部 ping）
   var nativeAac = null;    // null=未知 / true=可用 / false=不可用
   var decoder = null;      // faad2 实例
   var queue = Promise.resolve();
@@ -63,6 +72,100 @@
   }
 
   // ------------------------------------------------------------------ 解码
+  // 统计 WebAudio 的播放/停止：暂停游戏会把正在播的音源全部 stop，
+  // 这是页面侧唯一能观测到的"暂停"副作用。
+  var startHooks = [];
+
+  (function hookAudioCounters() {
+    try {
+      var ABSN = window.AudioBufferSourceNode;
+      if (!ABSN || !ABSN.prototype || ABSN.prototype.__dt2Count) return;
+      var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
+      var seen = new WeakMap();       // buffer → 上次开始播放的时间
+      var clickUntil = 0;             // 已停用（时间窗识别关闭）
+      // 实测得到的按钮点击音指纹（服务端按点击时间对齐统计出来的，
+      // 35 次播放 35 次都落在点击后 ~70ms）。时长区间放宽，避免不同解码器浮点差异。
+      var CLICK_FP = '5_2_1742779615';
+      function isClickSound(fp, b) {
+        if (fp === CLICK_FP) return true;
+        try {
+          if (b && b.numberOfChannels === 2 && b.duration > 0.032 && b.duration < 0.062) return true;
+        } catch (e) {}
+        return false;
+      }
+      var collect = /[?&](touchdebug|audioasm)\b/.test(location.search);   // 采样仅在调试参数下启用
+      var pending = [], flushTimer = null;
+
+      // 采样上报：每 600ms 或攒够 40 条发一次
+      function sample(row) {
+        if (!collect) return;
+        pending.push({ tag: 'A', data: row });
+        if (pending.length >= 40) flushSample();
+        else if (!flushTimer) flushTimer = setTimeout(flushSample, 600);
+      }
+      function flushSample() {
+        flushTimer = null;
+        if (!pending.length) return;
+        var rows = pending.splice(0, pending.length);
+        try {
+          fetch('/api/audio-log', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: rows }),
+          }).catch(function () {});
+        } catch (e) {}
+      }
+      var fpStats = new Map();        // 音频指纹 → {n: 播放次数, click: 被判为点击音的次数}
+
+      // 用已解码的 PCM 做轻量指纹：时长 + 声道 + 8 个采样点哈希。
+      // 同一个音效每次播放指纹都一样，据此可以认出"那个点击音"。
+      function fingerprint(b) {
+        try {
+          var d = Math.round(b.duration * 100);
+          var c0 = b.getChannelData(0);
+          if (!c0 || !c0.length) return 'x';
+          var step = Math.max(1, Math.floor(c0.length / 8)), h = 0;
+          for (var i = 0; i < 8; i++) h = (h * 31 + Math.round((c0[i * step] || 0) * 1000)) | 0;
+          return d + '_' + b.numberOfChannels + '_' + h;
+        } catch (e) { return 'x'; }
+      }
+      if (st) ABSN.prototype.start = function () {
+        stat.starts++;
+        try {
+          var b = this.buffer, now = (window.performance || Date).now();
+          // 我们刚合成过点击 → 这段时间内起播的声音归属于点击，不计入 sfx/music
+          var fp = b ? fingerprint(b) : '';
+          var rec = fpStats.get(fp);
+          if (!rec) { rec = { n: 0, click: 0 }; fpStats.set(fp, rec); }
+          rec.n++;
+          if (collect) sample({ t: Date.now(), fp: fp, d: b ? Math.round(b.duration * 1000) / 1000 : 0,
+                               loop: !!this.loop, kind: (rec.n > 1 ? 'r' : 'n') });
+          // 点击音：不计入 sfx / music，从源头保证声学判据干净
+          if (isClickSound(fp, b)) { stat.clickSounds++; return st.apply(this, arguments); }
+          // 我们自己播的静音 ping（1 个采样，时长≈0）不是游戏音效，不能计入 sfx
+          if (b && b.duration < 0.02) { stat.internal++; return st.apply(this, arguments); }
+          if (b && b.duration) {
+            var prev = seen.get(b);
+            // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
+            var loopish = this.loop || (prev && now - prev < Math.max(3000, b.duration * 1200));
+            seen.set(b, now);
+            if (loopish || b.duration > 6) stat.music++;
+            else stat.sfx++;
+            lastSoundAt = Date.now();
+            recent.push({ dur: Math.round(b.duration * 100) / 100, loop: !!this.loop, loopish: !!loopish });
+            if (recent.length > 12) recent.shift();
+          }
+        } catch (e) {}
+        for (var i = 0; i < startHooks.length; i++) { try { startHooks[i](); } catch (err) {} }
+        return st.apply(this, arguments);
+      };
+      if (sp) ABSN.prototype.stop = function () {
+        stat.stops++;
+        return sp.apply(this, arguments);
+      };
+      ABSN.prototype.__dt2Count = true;
+    } catch (e) {}
+  })();
+
   function getDecoder() {
     var lib = window['aac-decoder'];
     if (!lib || !lib.AACDecoder) return Promise.reject(new Error('aac-decoder 未加载'));
@@ -220,12 +323,14 @@
     } catch (e) {}
   }
 
+  // 静音 ping 只作为"顽固引擎"的兜底：每个上下文一生只播一次（1 个采样、几乎无声），
+  // 正常情况下靠 resume() 就够了，不再每次手势都制造音源。
   function resume(reason) {
     allContexts().forEach(function (c) {
       if (!c || !c.resume) return;
-      if (c.state === 'running') { silentPing(c); return; }
+      if (c.state === 'running') return;          // 已经在跑，什么都不用做
       c.resume().then(function () {
-        silentPing(c);
+        if (!c.__dt2Pinged) { c.__dt2Pinged = true; silentPing(c); }
         if (/diag/.test(location.search)) console.log('[audio] resumed by ' + reason);
       }).catch(function () {});
     });
@@ -266,9 +371,16 @@
     nativeAac: function () { return nativeAac; },
     stats: function () {
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
-               cacheHits: stat.cacheHits, failed: stat.failed };
+               cacheHits: stat.cacheHits, failed: stat.failed,
+               starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music,
+               clickSounds: stat.clickSounds, internal: stat.internal, lastSoundAt: lastSoundAt };
     },
     resume: function () { resume('manual'); },
     beep: beep,
+    // 每个音源开始播放时回调（暂停检测用，事件驱动，无需轮询）
+    onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
+    recent: function () { try { return recent.slice(); } catch (e) { return []; } },
+    // 我们发起了点击：接下来 ms 内起播的声音都算点击音
+    markClick: function () { /* 时间窗识别已关闭 */ },
   };
 })();
