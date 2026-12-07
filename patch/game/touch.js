@@ -208,7 +208,10 @@
 
   // 点 UI：挪到目标点 → 按下 → 隔一帧抬起。
   // 抬起后不能立刻挪走：引擎要等 mouseup 结算完才判定"点中了"，位置一离开就落空。
-  var tapCount = 0;
+  var tapCount = 0;          // 合成点击次数（仅统计 tap）
+  var downCount = 0, upCount = 0;   // 触摸按下/松开的原始次数，用于扣除它们产生的音效
+
+  function sfxDebt() { return downCount * 2 + upCount * 1; }
 
   function tap(x, y) {
     tapCount++;
@@ -356,15 +359,18 @@
       if (active[t.identifier]) continue;
       var a = areas();
       var role;
-      if (inMission) {
+      if (menuMode) {
+        role = 'ui';                     // 菜单里只做点击，不出现摇杆、不转视角
+      } else if (inMission) {
         if (countRole('look') === 0 && inArea(a.look, t.clientX, t.clientY)) role = 'look';
         else if (countRole('stick') === 0 && inArea(a.move, t.clientX, t.clientY)) role = 'stick';
         else role = 'ui';
       } else {
         role = 'ui';
       }
+      downCount++;
       active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false, sent: false };
-      if (role === 'stick') showStick(t.clientX, t.clientY);
+      if (role === 'stick' && !menuMode) showStick(t.clientX, t.clientY);
     }
   }
 
@@ -432,6 +438,7 @@
     if (mode() !== 'touch') return;
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i], a = active[t.identifier];
+      upCount++;
       delete active[t.identifier];
       if (!a) continue;
       if (a.role === 'stick') {
@@ -493,13 +500,13 @@
   // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
   // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
   function pauseTap(x, y) {
-    var sfx0 = sfxCount(), tap0 = tapCount;
+    var sfx0 = sfxCount(), debt0 = sfxDebt();
     tap(x, y);
     setTimeout(function () {
       if (!inMission || menuMode) return;
       var dSfx = sfxCount() - sfx0;
-      var dTap = tapCount - tap0;               // tap() 已把这一次算进去了
-      var excess = dSfx - dTap * sfxPerTap;
+      var dDebt = sfxDebt() - debt0;
+      var excess = dSfx - dDebt;
       if (excess > 0) {
         console.log('[touch] 暂停键没点中（战斗音效净增 ' + excess + '），保持按键显示');
         return;
@@ -512,11 +519,11 @@
   var chkSfx = 0, chkTap = 0;
   setInterval(function () {
     if (!menuMode || !inMission) return;
-    var nowSfx = sfxCount(), nowTap = tapCount;
-    if (!chkSfx) { chkSfx = nowSfx; chkTap = nowTap; return; }
-    var dSfx = nowSfx - chkSfx, dTap = nowTap - chkTap;
-    chkSfx = nowSfx; chkTap = nowTap;
-    var excess = dSfx - dTap * sfxPerTap;
+    var nowSfx = sfxCount(), nowDebt = sfxDebt();
+    if (!chkSfx) { chkSfx = nowSfx; chkTap = nowDebt; return; }
+    var dSfx = nowSfx - chkSfx, dDebt = nowDebt - chkTap;
+    chkSfx = nowSfx; chkTap = nowDebt;
+    var excess = dSfx - dDebt;
     if (excess >= 4) {
       console.log('[touch] 菜单态下出现战斗音效（净增 ' + excess + '）→ 恢复按钮');
       exitMenuMode();
@@ -534,10 +541,12 @@
   }
 
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
+  // 范围放宽：这个判定只用来"触发一次声音校验"，就算点偏了也不会收起按键，
+  // 所以给足余量，适配不同分辨率与 HUD 缩放。
   function inPauseZone(x, y) {
     var s = windowSize();
-    return x >= s.w * 0.026 - 6 && x <= s.w * 0.086 + 6 &&
-           y >= s.h * 0.045 - 6 && y <= s.h * 0.161 + 6;
+    return x >= s.w * 0.012 && x <= s.w * 0.115 &&
+           y >= s.h * 0.020 && y <= s.h * 0.200;
   }
 
   // ---------------------------------------------------------------- 动作按钮
