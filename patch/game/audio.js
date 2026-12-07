@@ -77,6 +77,7 @@
       if (!ABSN || !ABSN.prototype || ABSN.prototype.__dt2Count) return;
       var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
+      var recent = [];                // 最近播放明细，排查用
       if (st) ABSN.prototype.start = function () {
         stat.starts++;
         try {
@@ -88,6 +89,8 @@
             seen.set(b, now);
             if (loopish || b.duration > 6) stat.music++;
             else stat.sfx++;
+            recent.push({ dur: Math.round(b.duration * 100) / 100, loop: !!this.loop, loopish: !!loopish });
+            if (recent.length > 12) recent.shift();
           }
         } catch (e) {}
         for (var i = 0; i < startHooks.length; i++) { try { startHooks[i](); } catch (err) {} }
@@ -311,5 +314,6 @@
     beep: beep,
     // 每个音源开始播放时回调（暂停检测用，事件驱动，无需轮询）
     onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
+    recent: function () { return recent.slice(); },
   };
 })();

@@ -533,8 +533,9 @@
   function checkResume(why) {
     if (!menuMode || !inMission) return;
     var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
-    if (excess >= 5) {
-      logEv('resume-by-sfx', { excess: excess, via: why });
+    if (excess >= 2) {
+      var det = (window.DT2Audio && window.DT2Audio.recent) ? window.DT2Audio.recent().slice(-5) : [];
+      logEv('resume-by-sfx', { excess: excess, via: why, src: det });
       exitMenuMode('sfx-resume');
     }
   }
