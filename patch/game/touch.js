@@ -550,7 +550,7 @@
     // 点击音已在 audio.js 里按指纹剔除，这里的 sfx/music 增量都来自游戏本身
     var dSfx = sfxCount() - enterSfx;
     var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
-    if (dSfx >= 2 || dMusic >= 1) {
+    if (dSfx >= 1 || dMusic >= 1) {
       var det = [];
       try { det = (window.DT2Audio && window.DT2Audio.recent) ? window.DT2Audio.recent().slice(-3) : []; } catch (e) {}
       logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: via, src: det });

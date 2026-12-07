@@ -28,6 +28,7 @@
     stops: 0,        // 音频源被显式停止次数
     clickSounds: 0,  // 归因为点击/UI 音的声音（已从 sfx/music 中剔除）
     uiSounds: 0,     // 按指纹识别出的 UI 音种类数
+    internal: 0,     // 内部静音 ping 等非游戏声音
     sfx: 0,          // 短音效（buffer ≤6s 且不循环）开始次数
     music: 0,        // 长音频/循环（背景音乐）开始次数
   };
@@ -139,6 +140,8 @@
                                loop: !!this.loop, kind: (rec.n > 1 ? 'r' : 'n') });
           // 点击音：不计入 sfx / music，从源头保证声学判据干净
           if (isClickSound(fp, b)) { stat.clickSounds++; return st.apply(this, arguments); }
+          // 我们自己播的静音 ping（1 个采样，时长≈0）不是游戏音效，不能计入 sfx
+          if (b && b.duration < 0.02) { stat.internal++; return st.apply(this, arguments); }
           if (b && b.duration) {
             var prev = seen.get(b);
             // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
@@ -366,7 +369,7 @@
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
                cacheHits: stat.cacheHits, failed: stat.failed,
                starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music,
-               clickSounds: stat.clickSounds };
+               clickSounds: stat.clickSounds, internal: stat.internal };
     },
     resume: function () { resume('manual'); },
     beep: beep,
