@@ -36,7 +36,10 @@
       '\nkeys  : ' + s.keys +
       '\nmouse : ' + s.mx + ',' + s.my +
       '\nstick : ' + s.scheme + '  sens ' + s.sens + '  split ' + Math.round(s.split * 100) + '%' +
-      '\naudio : start ' + (a.starts || 0) + ' / stop ' + (a.stops || 0);
+      '\naudio : start ' + (a.starts || 0) + ' / stop ' + (a.stops || 0) +
+      '\nsfx   : ' + (a.sfx || 0) + '    music : ' + (a.music || 0) +
+      '\nmenu  : ' + (s.menu ? '收起中' : '正常') + '   debt ' + (s.debt || 0) +
+      '\n--- 最近事件 ---\n' + ((s.ev && s.ev.length) ? s.ev.join('\n') : '-');
     if (panel.firstChild && panel.firstChild.nodeType === 3) panel.firstChild.nodeValue = text;
     else panel.insertBefore(document.createTextNode(text), panel.firstChild);
   }

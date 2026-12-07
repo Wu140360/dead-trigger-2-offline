@@ -175,6 +175,26 @@
 
   // ---------------------------------------------------------------- 键鼠事件
   var dbg = { look: 0, last: 0, keys: 0 };
+
+  // 关键判定点上报到服务端 data/touch.log（与游戏日志分开）
+  var evRing = [], sendQ = [], sending = false;
+  function logEv(tag, data) {
+    var now = new Date().toISOString().slice(11, 23);
+    var line = now + ' ' + tag + ' ' + JSON.stringify(data || {});
+    evRing.push(line);
+    if (evRing.length > 6) evRing.shift();
+    sendQ.push({ tag: tag, data: data || {} });
+    flushLog();
+  }
+  function flushLog() {
+    if (sending || !sendQ.length) return;
+    sending = true;
+    var item = sendQ.shift();
+    fetch('/api/touch-log', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item),
+    }).catch(function () {}).then(function () { sending = false; setTimeout(flushLog, 30); });
+  }
   var KEYS = { KeyW: 87, KeyA: 65, KeyS: 83, KeyD: 68, KeyR: 82 };
   var held = {};
 
@@ -484,8 +504,9 @@
     return a ? a.sfx : 0;
   }
 
-  function enterMenuMode() {
+  function enterMenuMode(reason) {
     if (menuMode) return;
+    logEv('menu-enter', { reason: reason || 'tap' });
     menuMode = true;
     if (pad) pad.classList.add('paused');
     if (stick) stick.style.display = 'none';
@@ -493,26 +514,27 @@
     releaseAll();
     console.log('[touch] 确认已打开暂停界面 → 收起按键与摇杆');
     clearTimeout(menuTimer);
-    menuTimer = setTimeout(exitMenuMode, 20000);      // 兜底
+    menuTimer = setTimeout(function () { exitMenuMode('timeout'); }, 20000);
   }
 
   // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
   // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
   // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
   function pauseTap(x, y) {
-    var sfx0 = sfxCount(), debt0 = sfxDebt();
+    logEv('pause-tap', { x: Math.round(x), y: Math.round(y), sfx: sfxCount(), debt: sfxDebt() });
     tap(x, y);
     setTimeout(function () {
-      if (!inMission || menuMode) return;
-      var dSfx = sfxCount() - sfx0;
-      var dDebt = sfxDebt() - debt0;
-      var excess = dSfx - dDebt;
-      if (excess > 0) {
-        console.log('[touch] 暂停键没点中（战斗音效净增 ' + excess + '），保持按键显示');
-        return;
-      }
-      enterMenuMode();
-    }, 800);
+      if (!inMission || menuMode) { logEv('pause-skip', { inMission: inMission, menu: menuMode }); return; }
+      var s0 = sfxCount(), d0 = sfxDebt();
+      setTimeout(function () {
+        if (!inMission || menuMode) return;
+        var dSfx = sfxCount() - s0, dDebt = sfxDebt() - d0;
+        var excess = dSfx - dDebt;
+        logEv('pause-check', { excess: excess, dSfx: dSfx, dDebt: dDebt });
+        if (excess <= 0) enterMenuMode('quiet-900ms');
+        else logEv('pause-miss', { excess: excess });
+      }, 900);
+    }, 300);
   }
 
   // 菜单态下每秒核对一次：扣掉点击音后仍有净增，说明已经在战斗里，自动恢复
@@ -524,16 +546,17 @@
     var dSfx = nowSfx - chkSfx, dDebt = nowDebt - chkTap;
     chkSfx = nowSfx; chkTap = nowDebt;
     var excess = dSfx - dDebt;
-    if (excess >= 4) {
-      console.log('[touch] 菜单态下出现战斗音效（净增 ' + excess + '）→ 恢复按钮');
-      exitMenuMode();
+    if (excess >= 1) {
+      logEv('resume-by-sfx', { excess: excess, dSfx: dSfx, dDebt: dDebt });
+      exitMenuMode('sfx-resume');
     }
   }, 1000);
 
-  function exitMenuMode() {
-    chkSfx = 0; chkTap = 0;
+  function exitMenuMode(reason) {
     if (!menuMode) return;
+    logEv('menu-exit', { reason: reason || 'tap' });
     menuMode = false;
+    chkSfx = 0; chkTap = 0;
     clearTimeout(menuTimer);
     if (pad) pad.classList.remove('paused');
     applyStickScheme();
@@ -736,6 +759,10 @@
     setHome();
     buildPad();
 
+    setInterval(function () {
+      if (!inMission) return;
+      logEv('state', { menu: menuMode, sfx: sfxCount(), debt: sfxDebt() });
+    }, 5000);
     document.addEventListener('touchstart', onStart, { capture: true, passive: true });
     document.addEventListener('touchmove', onMove, { capture: true, passive: false });
     document.addEventListener('touchend', onEnd, { capture: true, passive: false });
@@ -806,6 +833,7 @@
         mode: mode(), inMission: inMission, mx: Math.round(mx), my: Math.round(my),
         look: dbg.look, last: dbg.last, keys: dbg.keys,
         scheme: cfg.scheme, sens: cfg.sens, split: cfg.split,
+        menu: menuMode, sfx: sfxCount(), debt: sfxDebt(), ev: evRing.slice(-3),
       };
     },
   };
