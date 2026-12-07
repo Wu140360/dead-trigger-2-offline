@@ -421,15 +421,13 @@
         look(gx * cfg.sens, gy * cfg.sens);
         continue;
       }
-      // 关卡外：拖地图 / 双指缩放
+      // 关卡外：拖地图 / 双指缩放（与重写前版本一致）
       if (pinch) { updatePinch(e); continue; }
-      if (e.touches.length >= 2 && !inMission) { startPinch(e); updatePinch(e); continue; }
-      if (uiDrag && uiDrag.id !== t.identifier) continue;   // 已有拖动时不接管别的手指
-      if (!uiDrag) {
-        uiDrag = { id: t.identifier, x: a.x0, y: a.y0 };
+      if (!uiDrag || uiDrag.id !== t.identifier) {
+        uiDrag = { id: t.identifier, x: a.x0, y: a.y0, downSent: false };
         warp(a.x0, a.y0);
         mouseButton(0, true, a.x0, a.y0);
-        dragMove(a.x0, a.y0);            // 按下后先发一条，有些 UI 要求先有 move 才进入拖拽
+        uiDrag.downSent = true;
       }
       dragMove(t.clientX, t.clientY);
     }
@@ -452,37 +450,29 @@
   function uiTouches(e) {
     var out = [];
     for (var i = 0; i < e.touches.length; i++) {
-      var t = e.touches[i], a = active[t.identifier];
-      if (a && (a.role === 'ui' || !inMission)) out.push(t);
+      var t = e.touches[i];
+      if (active[t.identifier] && active[t.identifier].role === 'ui') out.push(t);
     }
     return out;
   }
-
+  function touchDist(ts) {
+    var dx = ts[0].clientX - ts[1].clientX, dy = ts[0].clientY - ts[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
   function startPinch(e) {
     var ts = uiTouches(e);
     if (ts.length < 2) return;
-    if (uiDrag && uiDrag.id != null) {            // 变双指时先结束单指拖动，避免叠加
-      mouseButton(0, false, uiDrag.x, uiDrag.y);
-      uiDrag = null;
-    }
-    pinch = {
-      dist: touchDist(ts),
-      x: (ts[0].clientX + ts[1].clientX) / 2,
-      y: (ts[0].clientY + ts[1].clientY) / 2,
-    };
+    if (uiDrag && uiDrag.downSent) { mouseButton(0, false, uiDrag.x, uiDrag.y); uiDrag = null; }
+    pinch = { dist: touchDist(ts), x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2 };
   }
-
   function updatePinch(e) {
     var ts = uiTouches(e);
     if (ts.length < 2) return;
     var d = touchDist(ts);
-    var delta = (pinch.dist - d) * 1.2;           // 张开 = 放大
-    if (delta > 0.5 || delta < -0.5) {
-      wheel(delta, (ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2);
-      pinch.dist = d;
-    }
+    var delta = (pinch.dist - d) * 1.2;      // 手指张开 = 放大
+    if (Math.abs(delta) > 0.5) wheel(delta, (ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2);
+    pinch.dist = d;
   }
-
 
   function onEnd(e) {
     if (mode() !== 'touch') return;
@@ -511,10 +501,13 @@
             tap(a.x0, a.y0);
           }
         }
-        else if (uiDrag && uiDrag.id === t.identifier) mouseButton(0, false, t.clientX, t.clientY);
+        else if (uiDrag && uiDrag.id === t.identifier) {
+          if (uiDrag.downSent) mouseButton(0, false, t.clientX, t.clientY);
+          uiDrag = null;
+        }
       }
     }
-    if (e.touches.length < 2) pinch = null;
+    if (countRole('ui') < 2) pinch = null;
   }
 
 
