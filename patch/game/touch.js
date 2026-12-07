@@ -222,11 +222,12 @@
   function tap(x, y) {
     tapCount++;
     clickSeq++;
-    // 每次点击单独上报（带时间戳），与音频采样在服务端按时间对齐比对
-    fetch('/api/audio-log', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rows: [{ tag: 'C', data: { t: Date.now(), x: Math.round(x), y: Math.round(y), seq: clickSeq } }] }),
-    }).catch(function () {});
+    if (/[?&](touchdebug|audioasm)\b/.test(location.search)) {
+      fetch('/api/audio-log', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: [{ tag: 'C', data: { t: Date.now(), x: Math.round(x), y: Math.round(y), seq: clickSeq } }] }),
+      }).catch(function () {});
+    }
     warp(x, y);
     setTimeout(function () {
       mouseButton(0, true, x, y);
@@ -538,16 +539,21 @@
   // 实测：暂停界面本身完全不出声，只有点击产生的 2+1 次音效。
   // 所以"扣掉点击后的净增 ≥1"就是干净的恢复信号（累计口径，不受窗口边界影响）。
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
-  setInterval(function () {
+  function checkResume(via) {
     if (!menuMode || !inMission) return;
-    // 点击音已在 audio.js 里按时间窗剔除，这里的 sfx/music 增量都来自游戏本身
+    // 点击音已在 audio.js 里按指纹剔除，这里的 sfx/music 增量都来自游戏本身
     var dSfx = sfxCount() - enterSfx;
     var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
     if (dSfx >= 1 || dMusic >= 1) {
-      logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: 'poll250' });
+      logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: via });
       exitMenuMode('sfx-resume');
     }
-  }, 250);
+  }
+  // 事件驱动（毫秒级）+ 250ms 兜底
+  if (window.DT2Audio && window.DT2Audio.onSourceStart) {
+    window.DT2Audio.onSourceStart(function () { checkResume('event'); });
+  }
+  setInterval(function () { checkResume('poll'); }, 250);
 
 
   function exitMenuMode(reason) {

@@ -81,10 +81,22 @@
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
       var recent = [];                // 最近播放明细，排查用
       var clickUntil = 0;             // 已停用（时间窗识别关闭）
+      // 实测得到的按钮点击音指纹（服务端按点击时间对齐统计出来的，
+      // 35 次播放 35 次都落在点击后 ~70ms）。时长区间放宽，避免不同解码器浮点差异。
+      var CLICK_FP = '5_2_1742779615';
+      function isClickSound(fp, b) {
+        if (fp === CLICK_FP) return true;
+        try {
+          if (b && b.numberOfChannels === 2 && b.duration > 0.032 && b.duration < 0.062) return true;
+        } catch (e) {}
+        return false;
+      }
+      var collect = /[?&](touchdebug|audioasm)\b/.test(location.search);   // 采样仅在调试参数下启用
       var pending = [], flushTimer = null;
 
       // 采样上报：每 600ms 或攒够 40 条发一次
       function sample(row) {
+        if (!collect) return;
         pending.push({ tag: 'A', data: row });
         if (pending.length >= 40) flushSample();
         else if (!flushTimer) flushTimer = setTimeout(flushSample, 600);
@@ -123,9 +135,10 @@
           var rec = fpStats.get(fp);
           if (!rec) { rec = { n: 0, click: 0 }; fpStats.set(fp, rec); }
           rec.n++;
-          // 关闭时间窗识别：不再按窗口剔除，只做采样上报，供服务端离线比对
-          sample({ t: Date.now(), fp: fp, d: b ? Math.round(b.duration * 1000) / 1000 : 0,
-                   loop: !!this.loop, kind: (rec.n > 0 ? 'r' : 'n') });
+          if (collect) sample({ t: Date.now(), fp: fp, d: b ? Math.round(b.duration * 1000) / 1000 : 0,
+                               loop: !!this.loop, kind: (rec.n > 1 ? 'r' : 'n') });
+          // 点击音：不计入 sfx / music，从源头保证声学判据干净
+          if (isClickSound(fp, b)) { stat.clickSounds++; return st.apply(this, arguments); }
           if (b && b.duration) {
             var prev = seen.get(b);
             // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
