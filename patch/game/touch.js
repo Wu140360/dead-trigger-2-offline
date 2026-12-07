@@ -528,12 +528,12 @@
   // 这样一次点击的 2+1 次音效不会被窗口边界拆开而误判。
   // 实测：暂停界面本身完全不出声，只有点击产生的 2+1 次音效。
   // 所以"扣掉点击后的净增 ≥1"就是干净的恢复信号（累计口径，不受窗口边界影响）。
+  // 日志实测：进入菜单后偶尔会多出 1 声（菜单自身的零星音），单靠"净增>=1"会被它误触发。
+  // 战斗一旦恢复，声音会连续不断；用累计净增 >=5 作为"确实回到战斗"的证据。
   function checkResume(why) {
     if (!menuMode || !inMission) return;
-    // 触摸后 700ms 内的声音多半来自这次点击（菜单项可能一次触发 4 声），先不算
-    if (Date.now() - lastTouchAt < 700) return;
     var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
-    if (excess >= 1) {
+    if (excess >= 5) {
       logEv('resume-by-sfx', { excess: excess, via: why });
       exitMenuMode('sfx-resume');
     }
@@ -543,8 +543,8 @@
   if (window.DT2Audio && window.DT2Audio.onSourceStart) {
     window.DT2Audio.onSourceStart(function () { checkResume('event'); });
   }
-  // 兜底轮询（音源没有新增但有变化的极端情况）
-  setInterval(function () { checkResume('poll'); }, 1000);
+  // 兜底轮询：音源很久没有新增时也能检查（暂停界面安静，这条基本不会触发）
+  setInterval(function () { checkResume('poll'); }, 500);
 
 
   function exitMenuMode(reason) {
