@@ -64,8 +64,7 @@
 
   // ---------------------------------------------------------------- 战斗状态
   var inMission = false;
-  var wakeCount = 0;
-  var firstTapDone = false;
+  var firstTapDone = false;   // 每关第一下轻点放行给引擎（它需要一次可信输入才激活）
 
   function focusCanvas() {
     var canvas = document.getElementById('canvas');
@@ -76,28 +75,12 @@
     } catch (e) {}
   }
 
-  // 进关卡后必须有一次鼠标按下，引擎才把相机接上（玩家手动点一下屏幕就是这个效果）。
-  // 用右键（瞄准）触发：同样是 mousedown，但不消耗弹药。
-  function wake(force) {
-    if (!inMission) return;
-    if (force ? wakeCount >= 2 : wakeCount >= 1) return;
-    wakeCount++;
-    warp(HOME.x, HOME.y);
-    mouseButton(2, true, HOME.x, HOME.y);
-    setTimeout(function () {
-      mouseButton(2, false, HOME.x, HOME.y);
-      console.log('[touch] wake (右键) #' + wakeCount);
-    }, 90);
-  }
-
   function onMissionChange(v) {
     inMission = !!v;
     if (inMission) {
-      wakeCount = 0;
       firstTapDone = false;
       setHome();
       focusCanvas();
-      setTimeout(wake, 1200);
     }
     padVisible(inMission);
     console.log('[touch] inMission = ' + inMission);
@@ -372,7 +355,6 @@
     if (mode() !== 'touch') return;
     if (isOwnUI(e.target)) return;
     focusCanvas();
-    if (inMission) wake();
 
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
@@ -410,7 +392,6 @@
 
       if (a.role === 'stick') { stickToCenter(a); continue; }
       if (a.role === 'look') {
-        wake();
         var gx = !a.sent ? (t.clientX - a.x0) : dx;
         var gy = !a.sent ? (t.clientY - a.y0) : dy;
         a.sent = true;
@@ -544,14 +525,21 @@
   // 这样一次点击的 2+1 次音效不会被窗口边界拆开而误判。
   // 实测：暂停界面本身完全不出声，只有点击产生的 2+1 次音效。
   // 所以"扣掉点击后的净增 ≥1"就是干净的恢复信号（累计口径，不受窗口边界影响）。
-  setInterval(function () {
+  function checkResume(why) {
     if (!menuMode || !inMission) return;
     var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
     if (excess >= 1) {
-      logEv('resume-by-sfx', { excess: excess });
+      logEv('resume-by-sfx', { excess: excess, via: why });
       exitMenuMode('sfx-resume');
     }
-  }, 250);
+  }
+
+  // 事件驱动：游戏一开始出声就立刻判定（毫秒级）
+  if (window.DT2Audio && window.DT2Audio.onSourceStart) {
+    window.DT2Audio.onSourceStart(function () { checkResume('event'); });
+  }
+  // 兜底轮询（音源没有新增但有变化的极端情况）
+  setInterval(function () { checkResume('poll'); }, 1000);
 
 
   function exitMenuMode(reason) {

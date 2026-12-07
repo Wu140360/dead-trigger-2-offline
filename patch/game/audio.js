@@ -25,7 +25,9 @@
     cacheHits: 0,
     failed: 0,       // 内置解码也失败
     starts: 0,       // 音频源开始播放次数
-    stops: 0,        // 音频源被显式停止次数（暂停时游戏会把正在播的全停掉）
+    stops: 0,        // 音频源被显式停止次数
+    sfx: 0,          // 短音效（buffer ≤6s 且不循环）开始次数
+    music: 0,        // 长音频/循环（背景音乐）开始次数
   };
 
   var nativeAac = null;    // null=未知 / true=可用 / false=不可用
@@ -67,13 +69,28 @@
   // ------------------------------------------------------------------ 解码
   // 统计 WebAudio 的播放/停止：暂停游戏会把正在播的音源全部 stop，
   // 这是页面侧唯一能观测到的"暂停"副作用。
+  var startHooks = [];
+
   (function hookAudioCounters() {
     try {
       var ABSN = window.AudioBufferSourceNode;
       if (!ABSN || !ABSN.prototype || ABSN.prototype.__dt2Count) return;
       var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
+      var seen = new WeakMap();       // buffer → 上次开始播放的时间
       if (st) ABSN.prototype.start = function () {
         stat.starts++;
+        try {
+          var b = this.buffer, now = (window.performance || Date).now();
+          if (b && b.duration) {
+            var prev = seen.get(b);
+            // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
+            var loopish = this.loop || (prev && now - prev < Math.max(3000, b.duration * 1200));
+            seen.set(b, now);
+            if (loopish || b.duration > 6) stat.music++;
+            else stat.sfx++;
+          }
+        } catch (e) {}
+        for (var i = 0; i < startHooks.length; i++) { try { startHooks[i](); } catch (err) {} }
         return st.apply(this, arguments);
       };
       if (sp) ABSN.prototype.stop = function () {
@@ -287,9 +304,12 @@
     nativeAac: function () { return nativeAac; },
     stats: function () {
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
-               cacheHits: stat.cacheHits, failed: stat.failed, starts: stat.starts, stops: stat.stops };
+               cacheHits: stat.cacheHits, failed: stat.failed,
+               starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music };
     },
     resume: function () { resume('manual'); },
     beep: beep,
+    // 每个音源开始播放时回调（暂停检测用，事件驱动，无需轮询）
+    onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
   };
 })();
