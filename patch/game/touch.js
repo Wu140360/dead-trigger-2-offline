@@ -385,12 +385,24 @@
       active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false, sent: false };
       if (role === 'stick' && !menuMode) showStick(t.clientX, t.clientY);
     }
+    // 关卡外：两根手指一落下就进缩放（否则第二根手指会被当成新的拖动起点，地图会跳）
+    if (!inMission && !pinch && countRole('ui') >= 2) startPinch(e);
   }
 
   function onMove(e) {
     if (mode() !== 'touch') return;
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i], a = active[t.identifier];
+    // 合并事件：浏览器会把高频移动合并，逐个处理能让拖动更跟手
+    var pts = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length)
+      ? e.getCoalescedEvents() : [e];
+    for (var pi = 0; pi < pts.length; pi++) {
+      handleMove(pts[pi], pi === pts.length - 1 ? e : pts[pi]);
+    }
+  }
+
+  function handleMove(ev, orig) {
+    var e = orig || ev;
+    for (var i = 0; i < ev.changedTouches.length; i++) {
+      var t = ev.changedTouches[i], a = active[t.identifier];
       if (!a) continue;
       var dx = t.clientX - a.x, dy = t.clientY - a.y;
       if (!a.dragged) {
@@ -412,7 +424,8 @@
       // 关卡外：拖地图 / 双指缩放
       if (pinch) { updatePinch(e); continue; }
       if (e.touches.length >= 2 && !inMission) { startPinch(e); updatePinch(e); continue; }
-      if (!uiDrag || uiDrag.id !== t.identifier) {
+      if (uiDrag && uiDrag.id !== t.identifier) continue;   // 已有拖动时不接管别的手指
+      if (!uiDrag) {
         uiDrag = { id: t.identifier, x: a.x0, y: a.y0 };
         warp(a.x0, a.y0);
         mouseButton(0, true, a.x0, a.y0);
@@ -436,27 +449,40 @@
     var a = ts[0], b = ts[1];
     return Math.sqrt(Math.pow(a.clientX - b.clientX, 2) + Math.pow(a.clientY - b.clientY, 2));
   }
-  var PINCH_STEP = 18;       // 双指距离变化多少像素才发一次缩放
-  var PINCH_CLAMP = 90;      // 单次最多缩放多少（避免地图一下跳很远）
-  var PINCH_GAP = 70;        // 两次缩放之间至少间隔多少毫秒
+  function uiTouches(e) {
+    var out = [];
+    for (var i = 0; i < e.touches.length; i++) {
+      var t = e.touches[i], a = active[t.identifier];
+      if (a && (a.role === 'ui' || !inMission)) out.push(t);
+    }
+    return out;
+  }
 
   function startPinch(e) {
-    if (e.touches.length < 2) return;
-    pinch = { dist: touchDist(e.touches), x: e.touches[0].clientX, y: e.touches[0].clientY, at: 0 };
+    var ts = uiTouches(e);
+    if (ts.length < 2) return;
+    if (uiDrag && uiDrag.id != null) {            // 变双指时先结束单指拖动，避免叠加
+      mouseButton(0, false, uiDrag.x, uiDrag.y);
+      uiDrag = null;
+    }
+    pinch = {
+      dist: touchDist(ts),
+      x: (ts[0].clientX + ts[1].clientX) / 2,
+      y: (ts[0].clientY + ts[1].clientY) / 2,
+    };
   }
+
   function updatePinch(e) {
-    if (!pinch || e.touches.length < 2) return;
-    var d = touchDist(e.touches);
-    var delta = pinch.dist - d;                 // 手指张开 = 放大
-    if (Math.abs(delta) < PINCH_STEP) return;
-    var now = Date.now();
-    if (now - pinch.at < PINCH_GAP) return;
-    if (delta > PINCH_CLAMP) delta = PINCH_CLAMP;
-    if (delta < -PINCH_CLAMP) delta = -PINCH_CLAMP;
-    wheel(delta, pinch.x, pinch.y);
-    pinch.dist = d;
-    pinch.at = now;
+    var ts = uiTouches(e);
+    if (ts.length < 2) return;
+    var d = touchDist(ts);
+    var delta = (pinch.dist - d) * 1.2;           // 张开 = 放大
+    if (delta > 0.5 || delta < -0.5) {
+      wheel(delta, (ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2);
+      pinch.dist = d;
+    }
   }
+
 
   function onEnd(e) {
     if (mode() !== 'touch') return;
