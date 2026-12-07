@@ -1,22 +1,22 @@
 # Dead Trigger 2 — 离线 WebGL 增强补丁
 
-在 [cvan/DT2](https://github.com/cvan/DT2) 那套离线版（Unity 5 + Emscripten）之上补的功能层：
-游戏本体（约 457 MB 压缩包）不进仓库，只放改动过的脚本、打包工具和文档。
+在 [cvan/DT2](https://github.com/cvan/DT2) 那套离线版（Unity 5 + Emscripten）之上补的功能层。
+游戏本体（约 457 MB）不进仓库，这里只放改动过的脚本、打包工具和文档。
 
-原始包挂在 Release `base` 下（拆成 6 个 80 MB 分片，GitHub 直传大文件会被断流）。
+原始包挂在 Release `base` 下（拆成 6 个 80 MB 分片）。
 
-## 当前包含的修改
+## 功能一览
 
 | 功能 | 文件 | 说明 |
 |---|---|---|
-| 鼠标视角跳变修复 | `mousefix.js` | Pointer Lock 原始位移 + 异常位移过滤（Chromium 1174298） |
-| 画面设置 | `display.js` + `ui.js` | 分辨率（原生/自适应/1080P/2K/4K）、帧率上限、画质 4 档、抗锯齿、全屏 |
-| 触屏操控 | `touch.js` + `controls.js` | 关卡内虚拟摇杆/视角/动作按钮（多指），关卡外轻点=点击、拖动=平移、双指=缩放 |
-| 服务器桥接 | `config.js` `gate.js` `net.js` `server.js` | 登录令牌、云端请求转到 `POST /api/route` |
-| 安卓音频 | `audio.js` `mp4aac.js` `aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有 AAC 解码器；用内置 faad2 接管 `decodeAudioData` |
-| 触屏模拟层 | `touch.js` `controls.js` | 引擎层不支持触摸，在页面层把触摸翻译成 WASD / movementX / 鼠标点击；按游戏 `PlayerControlsTouch` 的左右区模型组织 |
+| 鼠标视角跳变修复 | `input/mousefix.js` | Pointer Lock 原始位移 + 异常位移过滤（Chromium 1174298） |
+| 触屏模拟层 | `input/touch.js` + `input/controls.js` | 引擎层不支持触摸（见下），在页面层把触摸翻译成 WASD / movementX / 鼠标点击；按游戏 `PlayerControlsTouch` 的左右区模型组织 |
+| 画面设置 | `ui/display.js` + `ui/quality.js` + `ui/ui.js` | 分辨率、帧率上限、画质 4 档、抗锯齿、全屏 |
+| 安卓音频 | `audio/audio.js` `audio/mp4aac.js` `audio/aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有解码器；用内置 faad2 接管 `decodeAudioData` |
+| 声音检测 | `audio/audiodetect.js` | 观测 WebAudio 的播放（分类/指纹/计数），供暂停判定使用，与解码解耦 |
+| 服务器桥接 | `core/config.js` `core/gate.js` `core/net.js` `core/server.js` | 登录令牌、云端请求转到 `POST /api/route`、云命令本地实现 |
 
-金币不再由客户端发放，改由服务端管理后台操作。
+金币由服务端管理后台发放，客户端不再提供加金币入口。
 
 ## 目录结构
 
@@ -27,7 +27,7 @@ patch/game/
   core/                启动与桥接
     config.js          运行配置
     net.js             请求拦截/改写
-    gate.js            登录令牌注入
+    gate.js            登录令牌注入、客户端报错上报
     server.js          云命令本地实现（存档等）
     lazydata.js        数据文件懒加载 + 预生成资源选择
 
@@ -44,13 +44,43 @@ patch/game/
 
   ui/                  界面与画质
     ui.js              悬浮球面板 + 关卡状态事件
-    display.js         分辨率适配
+    display.js         分辨率/帧率「画面」设置页
     quality.js         画质档位
 
-  debug/               调试工具（?touchdebug / ?audiodiag 时动态加载）
+  debug/               调试工具（按 URL 参数动态加载，正常游玩不加载）
     touchdebug.js      触屏与暂停判定事件面板（可折叠）
     audiodiag.js       音频状态面板 + 测试音
 ```
+
+## 各功能怎么工作
+
+**鼠标视角跳变**：构建里调用的是无参 `requestPointerLock()`，Chrome 会对位移套上系统鼠标加速曲线，
+高回报率鼠标会产生异常大的 `movementX/Y`。补丁改成 `requestPointerLock({unadjustedMovement:true})`，
+不支持时回退，并丢弃单次超过 600px 的位移。
+
+**分辨率 / 帧率**：Unity 的渲染尺寸取自 canvas 的 CSS 尺寸。补丁给容器套 CSS `zoom` 放大布局尺寸，
+Unity 就按更大分辨率渲染，浏览器再缩回窗口；关键是把鼠标事件的
+`clientX/clientY/movementX/movementY` 按同倍率一起放大，否则点击/瞄准会偏移。
+档位：原生 / 自适应 / 1080P / 2K / 4K；帧率 不限 / 60 / 90 / 120 / 30。
+
+**画质档位**：构建里烘焙了 4 档（MFLow / MFMedium / MFHigh / MFUltraHigh），Unity 启动时读一次
+`globalgamemanagers` 的 `m_CurrentQuality`，之后不能热切换。所以 `tools/make_quality_variants.py`
+生成 `data/files/quality/q0..q3.bin`（只改 1 字节），`ui/quality.js` 读用户选择并暴露
+`__dt2QualityUrl()`，`core/lazydata.js` 在读取时替换对应变体 → 换档需重开页面。
+抗锯齿是 WebGL 上下文属性，同样要重开；`quality.js` 在 Unity 创建上下文前接管 `getContext`。
+
+**安卓音频**：APK 侧音频是 MP4 容器里的 AAC，安卓 WebView 的 `decodeAudioData` 不支持。
+`audio.js` 接管 `decodeAudioData`，用 `mp4aac.js` 拆 MP4 → 拼 ADTS → `aac-decoder.js`（faad2 wasm）解码，
+再包成 AudioBuffer 返回；解码结果按内容哈希缓存。原生能解时直接走原生。
+
+**声音检测**：`audiodetect.js` 包装 `AudioBufferSourceNode.prototype.start/stop`，按
+时长/循环/重播特征把播放分成 音效 / 音乐 / 点击音 / 内部静音 ping 四类，并给出"最近一次真实游戏声音"的时间。
+它只看已解码的 AudioBuffer，不依赖 `audio.js`，两者可独立替换。
+
+**触屏**：Unity 5.3 的 WebGL 平台层没有接触摸（`_emscripten_set_touchstart_callback` 只有定义、零调用），
+`Input.GetTouch` 恒为空，但游戏 C# 侧其实带完整触屏代码（`InputDriverTouch`、`PlayerControlsTouch`、
+`JoystickFloating/Fixed`）。引擎不给数据，只能在页面层翻译：左区摇杆合成 WASD，右区拖动发 `movementX/Y`，
+轻点走"移光标→按下→隔帧抬起"的点击合成。细节见 [docs/触屏与暂停检测.md](docs/触屏与暂停检测.md)。
 
 ## 设置面板的接口规范
 
@@ -58,25 +88,25 @@ patch/game/
 
 ```js
 DT2UI.section({
-  id: 'video',            // 页签唯一标识
-  title: '画面',           // 页签文字
+  id: 'video',
+  title: '画面',
   items: [
-    // 分段选择（画质/分辨率/帧率这类）
     { id: 'res', type: 'segmented', title: '分辨率',
       options: [['native','原生'], ['1080','1080P']],
-      value: function () { return cfg.res; },      // 读取当前值
+      value: function () { return cfg.res; },
       onSelect: function (v) { cfg.res = v; applyResolution(); },
-      note: '重开页面后生效' },                     // 可选：说明文字
+      note: '重开页面后生效' },
 
-    // 开关（返回 true/false）
+    { id: 'sens', type: 'range', title: '灵敏度', min: 0.2, max: 3, step: 0.05, unit: '×',
+      value: function () { return sens; },
+      onInput: function (v) { sens = v; } },
+
     { id: 'msaa', type: 'toggle', title: '抗锯齿',
       value: function () { return cfg.msaa; },
       onToggle: function (on) { cfg.msaa = on; } },
 
-    // 普通按钮
     { id: 'fs', type: 'button', text: '全屏', onClick: function () { toggleFullscreen(); } },
 
-    // 只读状态行（domId 便于定时更新内容）
     { id: 'status', type: 'note', domId: 'dt2-status', text: function () { return '当前帧率：--'; } },
   ],
 });
@@ -84,113 +114,90 @@ DT2UI.section({
 
 约束：
 
-- 面板宽度固定 264px、最大高度 76vh、可滚动，所以**每个设置项自己不要超过一行按钮**
+- 面板宽度固定 264px、最大高度 76vh、可滚动，**每个设置项自己不要超过一行按钮**
 - `value()` 必须同步返回，不要在里发请求
-- 点击后默认整块重渲染；如果需要保留滚动位置或特殊处理，把 `refresh` 设为 `false` 自己处理
-- 战斗状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
+- 点击后默认整块重渲染；需要保留滚动位置时把 `refresh` 设为 `false`
+- 关卡状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
 
-## 相关文档
+## 调试与日志
 
-- [触屏与暂停检测](docs/触屏与暂停检测.md)：区域模型、视角/点击合成、暂停判定的完整流程与参数
+| URL 参数 | 作用 |
+|---|---|
+| `?touchdebug` | 触屏面板：位移统计、声音计数、暂停判定事件（可折叠） |
+| `?audiodiag` | 音频面板：上下文状态、解码统计、测试音 |
+| `?touchnative` | 完全不合成输入，用来验证引擎本身认不认触摸 |
+| `?rearm` | 退出暂停后自动补一次点击（实验，尝试免去手动点一下） |
 
-## 调试工具约定
+调试代码统一放 `patch/game/debug/`，文件名与参数同名，`index.html` 按参数动态注入。
+功能模块只通过 `window.DT2Audio`（解码）/ `window.DT2Sound`（声音检测）/ `window.DT2Input`（输入）暴露状态。
 
-调试代码不写进功能模块，统一放 `patch/game/debug/`：
+需要离线分析时，客户端会把采样上报到服务端两个独立文件（与游戏日志分开）：
 
-- 文件名与 URL 参数同名：`debug/audiodiag.js` ← `?audiodiag`
-- `index.html` 里的加载器按参数动态注入，正常游玩不会加载
-- 功能模块只通过 `window.DT2Audio`（解码）/ `window.DT2Sound`（声音检测）/ `window.DT2Input`（输入）暴露状态，不自己画面板
+```
+POST /api/touch-log  → data/touch.log   暂停判定的关键节点
+POST /api/audio-log  → data/audio.log   音频采样（A）与合成点击（C），按时间戳对齐
+```
 
-新增调试工具时，在 `index.html` 的 `want` 表里加一行即可。
+采样仅在带 `?touchdebug` / `?audioasm` 时启用。
 
-## 分支约定
+## 已知问题
 
-`main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
+- **退出暂停后需要手动点一下屏幕才能转动视角。** 摇杆/开火不受影响，只有鼠标视角。
+  实测 `look` 事件已发出（计数在涨）但画面不动，手动点一下即恢复 —— 引擎需要一个鼠标按下来重新接管视角，
+  `?rearm` 是为绕过它做的实验开关。
+- 分辨率档位依赖 CSS zoom，超宽屏/多显示器切换未充分验证；异常时选“原生”恢复。
+- 金币与 HUD 数字之间有一次同步延迟（等下一次 `playerSynchro`）。
+- 科技升级（`productionUpgrade`）仍是原版逻辑，表现待验证。
 
-## 三个功能怎么工作
+## 开发约定
 
-**鼠标视角跳变**：构建里调用的是无参 `requestPointerLock()`，Chrome 会把位移套上系统鼠标加速曲线，
-高回报率鼠标会出现异常大的 `movementX/Y`。补丁改成 `requestPointerLock({unadjustedMovement:true})`
-并在不支持时回退，同时丢弃单次超过 600 px 的位移。
+**分支**
 
-**分辨率 / 帧率**：Unity 的渲染尺寸取自 canvas 的 CSS 尺寸。补丁给容器套 CSS `zoom` 放大布局尺寸，
-Unity 就按更大分辨率渲染，浏览器再缩回窗口；关键是同时把鼠标事件的 `clientX/clientY/movementX/movementY`
-按同倍率放大，否则点击/瞄准会整体偏移。档位：原生（不改）/ 自适应屏幕分辨率（按 devicePixelRatio）/
-1080P / 2K / 4K；帧率上限 不限 / 60 / 90 / 120 / 30。按钮可拖动，位置记在 localStorage，关卡内（鼠标锁定
-或服务端标记任务中）自动隐藏。
+- `main`：只放实测通过的改动，合并前跑一遍下面的验证清单
+- `feat/<主题>` / `experiment/<主题>`：未验证的改动，提交信息写清“未验证 + 复现步骤”
+- `archive/*`：历史快照，只读
 
-**加金币**：面板里的“＋ 10,000 金币”调用 `DT2Cheat.gold()`，直接给离线存档加金币并提示；游戏内右上角
-两个“+”保持原样。金币数字要等下一次 `playerSynchro` 才刷新（打开世界地图、进出任务或刷新页面）。
+提交信息格式：`<范围>: <做了什么>`，正文写验证方式与结果。
+
+**脚本缓存**
+
+服务端对静态文件发 `Cache-Control: no-store`，脚本改了刷新即生效；`index.html` 里的
+`?v=...` 是早期做法，保留但不再是必需。**不要用旧模板覆盖 `index.html`**（历史上因此退回旧版本号导致过登录失败）。
+
+**改完输入/音频脚本先跑冒烟测试**
+
+```bash
+node tools/touch-smoke.js
+```
+
+用假 DOM 跑完整手势序列（关卡外点按/拖动、关卡内视角/摇杆、暂停键、菜单态点击与拖动、退出），
+运行期 `ReferenceError` 这类静态检查抓不到的问题会在这里暴露。
+
+**验证清单（合并到 main 前）**
+
+- [ ] 标题页能进，藏身处能进，任务能开始
+- [ ] 悬浮球能拖动、能开合，进关卡后隐藏
+- [ ] 画面：切 1080P 后变清晰，点击位置正确（不偏移、不点不动）
+- [ ] 画面：帧率上限生效（面板读数）
+- [ ] 音频：安卓上枪声/音乐正常，不静音
+- [ ] 触屏：摇杆前后左右正确，视角可转，开火/换弹/瞄准可用
+- [ ] 触屏：暂停 → 按键与摇杆收起 → 继续后恢复
+- [ ] 触屏：关卡外可拖地图、双指可缩放（不跳）
+- [ ] 鼠标：转视角平滑，长时间移动不跳变
 
 ## 打包成 H5 游戏包
 
 ```bash
 python tools/make_config.py [封面图.png]   # 生成 config.json
+python tools/make_quality_variants.py      # 生成画质变体（可选）
 python tools/build_package.py              # 生成 死亡扳机2.zip
 ```
 
-包结构对齐 `斗地主.zip` / `真死神VS火影绊_H5游戏包.zip`：根目录 `config.json` + `game_files/`。
-
-## 分支与版本管理
-
-- `main`：**只放实测通过的改动**。每次合并前必须在浏览器里跑过下面的验证清单。
-- `experiment/<主题>`：任何未验证的想法（例如科技升级修复、H5 平台兼容调整）在这里开发，
-  提交信息写清“未验证 + 复现步骤”，验证通过后再合回 `main`。
-- `archive/*`：历史快照，只读。`archive/v1-v9-experiments` 保存了 v1–v9 的全部尝试（含被回滚的改动）。
-
-提交信息格式：`<范围>: <做了什么>` + 正文写“验证方式/结果”。
-
-## 验证清单（合并到 main 前）
-
-- [ ] 标题页能进，藏身处能进，任务能开始
-- [ ] 悬浮按钮能拖动、能开合，进入关卡后隐藏
-- [ ] 切到 1080P 后画面变清晰，点击按钮位置正确（不是全点不动或偏移）
-- [ ] 帧率上限 30 生效（面板读数）
-- [ ] 面板加金币后 HUD 数字增加
-- [ ] 鼠标转视角平滑，长时间移动不跳变
-
-## 已知问题
-
-- 分辨率档位依赖 CSS zoom，超宽屏/多显示器切换未充分验证；异常时选“原生”即可恢复。
-- 金币与 HUD 刷新之间有一次同步延迟。
-- 科技升级（`productionUpgrade`）在 stable 里仍是原版逻辑，升级后的表现待验证，相关改动在支线。
-
-游戏内容版权归 MADFINGER Games 所有，本仓库仅存放私人使用的修改。
-
-## 画质档位（feat/quality-settings 分支，待实测）
-
-游戏构建里烘焙了 4 档画质，默认停在最低档：
-
-| 序号 | 名称 | 阴影 | 纹理 | 骨骼 | 粒子预算 |
-|---|---|---|---|---|---|
-| 0 | MFLow | 关 | 半 | 2 | 4 |
-| 2 | MFMedium | 关 | 全 | 4 | 8 |
-| 1 | MFHigh | 开 | 全 | 4 | 16 |
-| 3 | MFUltraHigh | 开 | 全 | 4 | 64 |
-
-Unity 在启动时读一次 `globalgamemanagers` 的 `m_CurrentQuality`，之后不能热切换。所以：
-
-1. `tools/make_quality_variants.py` 生成 `data/files/quality/q0..q3.bin`（只改 1 个字节）
-2. `patch/game/quality.js` 读用户选择，暴露 `__dt2QualityUrl()`
-3. `patch/game/lazydata.js`（原文件 + 一处 hook）在读取时把 `globalgamemanagers` 换成对应变体
-4. `patch/game/display.js` 面板里选档位，提示「重开页面生效」
-
-抗锯齿是 WebGL 上下文属性，同样必须重开页面；`quality.js` 会在 Unity 创建上下文前接管 `getContext`。
-
-## 改脚本后一定要改版本号
-
-`index.html` 里每个脚本都带 `?v=...`。浏览器按完整 URL 缓存，**只改文件不改版本号，玩家拿到的还是旧脚本**。
-（画质补丁那次就因为覆盖 index.html 把版本号退回了旧值，导致登录失败。）
-
-改完 `patch/game/*.js` 后，把对应的 `?v=` 统一换成一个新值，例如：
-
-```html
-<script src="server.js?v=20261129b"></script>
-```
+包结构对齐 `斗地主.zip`：根目录 `config.json` + `game_files/`。
 
 ## 补丁包含的桥接脚本
 
-`patch/game/` 里除了三个功能脚本，还带上了连服务器必需的三件套（复制自 `dt2-lan-server/client/`）：
+`patch/game/core/` 里除功能脚本外，还带连服务器必需的三件套（与 `dt2-lan-server/client/` 同源）：
 
 | 文件 | 作用 |
 |---|---|
@@ -199,3 +206,5 @@ Unity 在启动时读一次 `globalgamemanagers` 的 `m_CurrentQuality`，之后
 | `net.js` | 把所有云端请求桥接到 `POST /api/route` |
 
 少了 `gate.js` 客户端拿不到 token，`/api/route` 会 401，游戏里表现为「Facebook 登录失败」。
+
+游戏内容版权归 MADFINGER Games 所有，本仓库仅存放私人使用的修改。
