@@ -217,9 +217,16 @@
 
   function sfxDebt() { return downCount * 2 + upCount * 1; }
 
+  var clickSeq = 0;
+
   function tap(x, y) {
     tapCount++;
-    if (window.DT2Audio && window.DT2Audio.markClick) window.DT2Audio.markClick(260);
+    clickSeq++;
+    // 每次点击单独上报（带时间戳），与音频采样在服务端按时间对齐比对
+    fetch('/api/audio-log', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows: [{ tag: 'C', data: { t: Date.now(), x: Math.round(x), y: Math.round(y), seq: clickSeq } }] }),
+    }).catch(function () {});
     warp(x, y);
     setTimeout(function () {
       mouseButton(0, true, x, y);

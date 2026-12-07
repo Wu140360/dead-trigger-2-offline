@@ -80,7 +80,26 @@
       var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
       var recent = [];                // 最近播放明细，排查用
-      var clickUntil = 0;             // 我们刚发过点击的时间窗（窗内的音都算点击音）
+      var clickUntil = 0;             // 已停用（时间窗识别关闭）
+      var pending = [], flushTimer = null;
+
+      // 采样上报：每 600ms 或攒够 40 条发一次
+      function sample(row) {
+        pending.push({ tag: 'A', data: row });
+        if (pending.length >= 40) flushSample();
+        else if (!flushTimer) flushTimer = setTimeout(flushSample, 600);
+      }
+      function flushSample() {
+        flushTimer = null;
+        if (!pending.length) return;
+        var rows = pending.splice(0, pending.length);
+        try {
+          fetch('/api/audio-log', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: rows }),
+          }).catch(function () {});
+        } catch (e) {}
+      }
       var fpStats = new Map();        // 音频指纹 → {n: 播放次数, click: 被判为点击音的次数}
 
       // 用已解码的 PCM 做轻量指纹：时长 + 声道 + 8 个采样点哈希。
@@ -104,11 +123,9 @@
           var rec = fpStats.get(fp);
           if (!rec) { rec = { n: 0, click: 0 }; fpStats.set(fp, rec); }
           rec.n++;
-          var inWindow = now < clickUntil;
-          if (inWindow) rec.click++;
-          // 1) 已被认定为 UI 音（点击音）→ 无论何时播放都排除
-          var isUi = rec.click >= 2 && rec.click / rec.n > 0.5 && b && b.duration < 2;
-          if (inWindow || isUi) { stat.clickSounds++; return st.apply(this, arguments); }
+          // 关闭时间窗识别：不再按窗口剔除，只做采样上报，供服务端离线比对
+          sample({ t: Date.now(), fp: fp, d: b ? Math.round(b.duration * 1000) / 1000 : 0,
+                   loop: !!this.loop, kind: (rec.n > 0 ? 'r' : 'n') });
           if (b && b.duration) {
             var prev = seen.get(b);
             // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
@@ -343,8 +360,6 @@
     onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
     recent: function () { return recent.slice(); },
     // 我们发起了点击：接下来 ms 内起播的声音都算点击音
-    markClick: function (ms) {
-      clickUntil = (window.performance || Date).now() + (ms || 200);
-    },
+    markClick: function () { /* 时间窗识别已关闭 */ },
   };
 })();
