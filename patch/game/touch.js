@@ -403,6 +403,13 @@
       if (!a.dragged) {
         if (Math.abs(t.clientX - a.x0) + Math.abs(t.clientY - a.y0) < DRAG_ON) continue;
         a.dragged = true;
+        if (menuMode && inMission) {
+          // 在菜单态里开始拖动 = 玩家已经在操作游戏，立刻恢复按键并接管这次拖动
+          exitMenuMode('drag');
+          var a2 = areas();
+          if (countRole('look') === 0 && inArea(a2.look, a.x0, a.y0)) a.role = 'look';
+          else if (countRole('stick') === 0 && inArea(a2.move, a.x0, a.y0)) { a.role = 'stick'; showStick(a.x0, a.y0); }
+        }
       }
       e.preventDefault();
       a.x = t.clientX; a.y = t.clientY;
@@ -534,7 +541,7 @@
         var dSfx = sfxCount() - s0, dDebt = sfxDebt() - d0;
         var excess = dSfx - dDebt;
         logEv('pause-check', { excess: excess, dSfx: dSfx, dDebt: dDebt });
-        if (excess <= 0) enterMenuMode('quiet-700ms');
+        if (excess <= 2) enterMenuMode('quiet-700ms(excess=' + excess + ')');
         else logEv('pause-miss', { excess: excess });
       }, 700);
     }, 300);
@@ -542,14 +549,9 @@
 
   // 菜单态下每 250ms 核对一次；用累计口径（自进入菜单起算），
   // 这样一次点击的 2+1 次音效不会被窗口边界拆开而误判。
-  setInterval(function () {
-    if (!menuMode || !inMission) return;
-    var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
-    if (excess >= 1) {
-      logEv('resume-by-sfx', { excess: excess });
-      exitMenuMode('sfx-resume');
-    }
-  }, 250);
+  // 恢复不看声音了（日志显示暂停界面本身也会出声，净增经常 1~4）。
+  // 改成：玩家一拖动（想移动或转视角）就说明回到游戏了。
+
 
   function exitMenuMode(reason) {
     if (!menuMode) return;
