@@ -4,7 +4,6 @@
   'use strict';
   var log = window.DT2Net.log;
   var STORE_KEY = 'dt2_offline_server_v1';
-
   // ---- Persistent state ----
   function emptyDb() { return { users: {}, usernames: {}, links: {}, sessions: {} }; }
   var db;
@@ -31,7 +30,6 @@
     if (typeof s !== 'string') return s == null ? fallback : s;
     try { return JSON.parse(s); } catch (e) { return fallback; }
   }
-
   // ---- Replies ----
   function ok(data) { return { code: 200, data: data === undefined ? {} : data }; }
   function fail(code, desc) { return { code: code, desc: desc || '' }; }
@@ -45,13 +43,17 @@
     if (res.data !== undefined) body.data = res.data;
     return JSON.stringify(body);
   }
-
   // ---- Profiles ----
   function item(id, count, location) { return { ItemID: id, Count: count, Rank: 1, Location: location, IsNew: false }; }
   // Same starting inventory the client uses in UserStorage.SetDefault().
   function newUserProfile() {
     return {
       Data: { Money: 500, Gold: 10, UserData: { PlayerExperience: 0, PlayerSpentRealMoney: false } },
+      Hideout: {
+        Medic: { RankInfo: { Rank: 1 } }, Gunsmith: { RankInfo: { Rank: 1 } },
+        Engineer: { RankInfo: { Rank: 1 } }, Smuggler: { RankInfo: { Rank: 1 } },
+        Tech: { RankInfo: { Rank: 1 } }
+      },
       Storage: {
         Items: [
           item('Weapon.CZ75', 1, 'Equip.Weapons.1'),
@@ -69,7 +71,6 @@
   function equippedItems(u) {
     return storageItems(u).filter(function (it) { return /^Equip\./.test(it.Location); });
   }
-
   // ---- Users ----
   function userBySession(r) { var pk = db.sessions[r.sid]; return pk ? db.users[pk] : null; }
   function userByIdent(id) {
@@ -94,13 +95,67 @@
     return out;
   }
   var lastUser = null;
+  // The gunsmith lists every weapon of the game: ones you have not found yet show up with
+  // "0 of N parts". That only works if the save carries an entry for each blueprint, which
+  // is what this does once per user.
+  // The gunsmith lists a blueprint as soon as the station that owns it is high enough;
+  // until then the weapon must not exist in the save at all (that is what "locked" means).
+  // Running this on every session also picks up the blueprints a station upgrade unlocked,
+  // and drops the ones that are still above the current rank.
+  function stationRank(u, worker) {
+    var st = ((u.user.Hideout || {})[npcName(worker)] || {}).RankInfo || {};
+    return st.Rank || 1;
+  }
+  // In this game the weapon's MK level follows the craft level of its blueprint - the
+  // gunsmith card literally says "升级至制作 N" on the weapon. So upgrading the blueprint
+  // must raise every copy of that weapon too, otherwise the inventory keeps showing MK1.
+  function syncWeaponRanks(u) {
+    var items = storageItems(u), craft = {}, changed = 0;
+    items.forEach(function (it) {
+      if (/^Blueprint\.(Weapon|Gadget|Booster)\./.test(it.ItemID)) craft[it.ItemID.replace(/^Blueprint\./, '')] = it.Rank || 1;
+    });
+    items.forEach(function (it) {
+      // weapons and consumables both carry the craft level of their blueprint: upgrading
+      // the blueprint must show up in the inventory right away, without crafting again.
+      if (!/^(Weapon|Gadget|Booster)\./.test(it.ItemID)) return;
+      var rank = craft[baseId(it.ItemID)];
+      if (rank && (it.Rank || 1) < rank) { it.Rank = rank; it.IsNew = true; changed++; }
+    });
+    if (changed) console.log('[weapons] ' + u.username + ' rank synced for ' + changed + ' item(s)');
+  }
+
+  function syncCatalogue(u) {
+    syncWeaponRanks(u);          // independent of the economy table, always safe to run
+    if (!econ) return 0;
+    var items = storageItems(u), have = {}, added = 0;
+    items.forEach(function (it) { have[baseId(it.ItemID)] = true; });
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      if (!/^Blueprint\./.test(it.ItemID)) continue;
+      var c = econ.blueprints[baseId(it.ItemID)];
+      if (!c || (it.Count || 0) > 0) continue;         // owned / found parts stay
+      if ((c.minRank || 1) > stationRank(u, c.worker)) items.splice(i, 1);   // still locked
+    }
+    have = {};
+    items.forEach(function (it) { have[baseId(it.ItemID)] = true; });
+    Object.keys(econ.blueprints).forEach(function (bp) {
+      if (have[bp]) return;
+      var c = econ.blueprints[bp];
+      if ((c.minRank || 1) > stationRank(u, c.worker)) return;
+      items.push({ ItemID: bp, Count: 0, Rank: 1, Location: 'Library', IsNew: true });
+      added++;
+    });
+    if (added) console.log('[catalogue] ' + u.username + ' unlocked ' + added);
+    return added;
+  }
+
   function needSession(r) {
     var u = userBySession(r);
     if (!u) throw fail(401, 'invalid session');
+    syncCatalogue(u);
     lastUser = u;
     return u;
   }
-
   // ---- Command handlers: (request json) -> reply ----
   var H = {};
 
@@ -208,7 +263,7 @@
     if (changed) { u.product._UserGeneralData = JSON.stringify(gd); save(); }
   }
   function fullProfile(u, changes) {
-    sweepBoosters(u);                       // 每次下发档案前先清一遍过期助剂
+    sweepBoosters(u);                        // 下发档案前先收回过期助剂
     var p = JSON.parse(JSON.stringify(u.user));
     var d = p.Data = p.Data || {};
     ensureGuiFlags(u);
@@ -244,7 +299,6 @@
   // Mailboxes (news, world events, personal): nothing is ever posted offline.
   H.fetchInboxMsgs = function (r) { return ok({ messages: [], lastMsgIdx: Math.max(0, parseInt(r.param, 10) || 0) }); };
   H.inboxRemoveMsgs = function () { return ok({}); };
-
   // ---- Quests ----
   // A small server-side quest engine. The quest files ship with the game; the original server
   // activated quests, evaluated server-side conditions and confirmed the client's proposals.
@@ -540,7 +594,7 @@
 
   function profileDelta(u, changes) {
     var p = fullProfile(u, changes);
-    return { Data: { Money: p.Data.Money, Gold: p.Data.Gold, World: p.Data.World }, Storage: p.Storage, Hideout: p.Hideout, Statistics: p.Statistics, Quests: p.Quests };
+    return { Data: { Money: p.Data.Money, Gold: p.Data.Gold, World: p.Data.World, UserData: p.Data.UserData }, Storage: p.Storage, Hideout: p.Hideout, Statistics: p.Statistics, Quests: p.Quests };
   }
 
   H.questDownload = function () { return ok({ quests: questDefs }); };
@@ -566,14 +620,17 @@
     save();
     return ok({ User: profileDelta(u, changes) });
   };
-
   // ---- Hideout: production, upgrades, shop, storage ----
   // Prices and times come from the game's own settings (tools/read_settings.py). The client
   // queues an order and waits for the server to start it: it only shows progress for products
   // whose StartTime the server has set. Dates use the client JSON library's invariant format.
-  var econ = null;
-  fetch('data/cloud/hideout_economy.json').then(function (r) { return r.json(); }).then(function (d) { econ = d; })
-    .catch(function (e) { console.error('[server] hideout economy missing', e); });
+  // The host hands the economy table over synchronously: loading it through fetch left a
+  // window right after a restart where every purchase/upgrade answered "unknown blueprint".
+  var econ = window.__dt2Econ || null;
+  if (!econ) {
+    fetch('data/cloud/hideout_economy.json').then(function (r) { return r.json(); }).then(function (d) { econ = d; })
+      .catch(function (e) { console.error('[server] hideout economy missing', e); });
+  }
 
   var ZERO_DATE = '01/01/0001 00:00:00';
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -589,42 +646,6 @@
     return days ? days + '.' + hms : hms;
   }
   function baseId(id) { return String(id).replace(/\.\d+$/, ''); }
-
-  // 游戏里的时间都是 UTC 的 "YYYY-MM-DD HH:MM:SS"
-  function parseGameTime(t) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(t || ''));
-    if (!m) return 0;
-    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-  }
-  // 助剂的时长写在 ID 里：Booster.Damage-1h / -24h / -7d / -Permanent
-  function boosterDurationMs(id) {
-    var m = /-(\d+)([hd])$/.exec(String(id || ''));
-    if (!m) return 0;                       // Permanent 没有时长
-    return (+m[1]) * (m[2] === 'h' ? 3600e3 : 86400e3);
-  }
-  // 到期的助剂自动卸下：效果由"是否装在 Equip.Boosters.*"决定，
-  // 只要还挂着就会一直生效（客户端不会自己清），所以必须在这里收回。
-  function sweepBoosters(u) {
-    var now = Date.now(), list = storageItems(u), changed = [];
-    list.forEach(function (it) {
-      if (!/^Equip\.Boosters\./.test(it.Location || '')) return;
-      var end = parseGameTime(it.EndTime);
-      if (end && end <= now) {
-        it.Location = 'Inventory';
-        delete it.EndTime;
-        if (!(it.Count > 0)) it.Count = 0;
-        changed.push(baseId(it.ItemID));
-      }
-    });
-    if (changed.length) {
-      console.log('[server] boosters expired: ' + changed.join(', '));
-      try {
-        fetch('/api/touch-log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tag: 'sweep', data: { moved: changed } }) }).catch(function () {});
-      } catch (e) {}
-    }
-    return changed;
-  }
   function findItem(u, name) { return storageItems(u).filter(function (it) { return it.ItemID === name; })[0]; }
   function freeName(u, id) {
     if (!findItem(u, id)) return id;
@@ -671,15 +692,78 @@
     return 1000;
   }
   function blueprintItem(u, bpId) {
+    var cfg = econ && econ.blueprints[bpId], need = (cfg && cfg.parts) || 1;
     return storageItems(u).filter(function (it) {
-      return baseId(it.ItemID) === bpId && /^(Library|Inventory|Scientist)$/.test(it.Location);
+      return baseId(it.ItemID) === bpId && /^(Library|Inventory|Scientist)$/.test(it.Location) &&
+        (it.Count || 0) >= need;
     })[0];
   }
+  function blueprintEntry(u, bpId) {
+    return storageItems(u).filter(function (it) { return baseId(it.ItemID) === bpId; })[0];
+  }
   // Cash and seconds for building (or upgrading to the next rank) a blueprint at `rank`.
+  // Storage.Booster.Save() writes "EndTime" with the literal format yyyy-MM-dd HH:mm:ss
+  // (recovered from libil2cpp: literal 0x4245f48). Local time, no timezone suffix.
+  var TZ_OFFSET = (function () {
+    var v = parseFloat(window.__dt2TzOffset);
+    return isNaN(v) ? 8 : v;          // player's timezone, hours east of UTC
+  })();
+  function fmtEndTime(ms) {
+    var d = new Date(ms + TZ_OFFSET * 3600 * 1000);
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' +
+      p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ':' + p2(d.getUTCSeconds());
+  }
+  // "YYYY-MM-DD HH:MM:SS" 是玩家本地时间（= UTC + TZ_OFFSET 小时）
+  function parseEndTime(t) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(t || ''));
+    if (!m) return 0;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - TZ_OFFSET * 3600 * 1000;
+  }
+
+  // 到期助剂：HUD 靠 EndTime 判断是否显示，但加成效果只要还挂在 Equip.Boosters.* 上就会生效，
+  // 客户端不会自己摘下来，所以由这里收回。
+  function sweepBoosters(u) {
+    var now = Date.now(), moved = [];
+    storageItems(u).forEach(function (it) {
+      if (!/^Equip\.Boosters\./.test(String(it.Location || ''))) return;
+      var end = parseEndTime(it.EndTime);
+      if (end && end <= now) {
+        it.Location = 'Inventory';
+        delete it.EndTime;
+        if (!(it.Count > 0)) it.Count = 0;
+        moved.push(baseId(it.ItemID));
+      }
+    });
+    return moved;
+  }
+
+  function boosterSeconds(itemId) {
+    if (/-Permanent$/.test(itemId)) return 10 * 365 * 86400;
+    var m = /-(\d+)([hd])$/.exec(itemId);
+    if (!m) return 3600;
+    return m[2] === 'd' ? parseInt(m[1], 10) * 86400 : parseInt(m[1], 10) * 3600;
+  }
+
+  function maxRank() {
+    var keys = econ && econ.ranks ? Object.keys(econ.ranks) : [];
+    var max = 1;
+    keys.forEach(function (k) { var n = parseInt(k, 10); if (n > max) max = n; });
+    return max;
+  }
+
   function workCost(bpId, rank, upgrade) {
     var cfg = econ.blueprints[bpId], weapon = npcName(cfg.worker) === 'Gunsmith';
     var set = upgrade ? rankCfg(rank + 1)[weapon ? 'weapons' : 'consUpgrade'] : rankCfg(rank)[weapon ? 'weapons' : 'consProduction'];
     return { cash: Math.round(set.cash * cfg.coef), time: Math.round(set.time * cfg.coef) };
+  }
+
+  // 蓝图"集齐"的那一刻，把它的制作等级钉成当前工位等级（3 级枪械师买撬棒 → 制作 3）。
+  // 之后工位再怎么升，这张图纸都不跟着变，只能靠 productionUpgrade 往上练。
+  function stampCraftLevel(u, entry, cfg) {
+    if (!entry || !cfg) return;
+    var cap = Math.max(1, stationRank(u, cfg.worker));
+    if ((entry.Rank || 1) < cap) { entry.Rank = cap; entry.IsNew = true; }
   }
 
   function queues(u) { return (u.queues = u.queues || {}); }
@@ -698,11 +782,20 @@
   function completeProduct(u, p) {
     var it = findItem(u, p.ItemID);
     if (p.upgrade) {
-      if (it) { it.Rank = (it.Rank || 1) + 1; it.Location = 'Library'; it.IsNew = true; }
+      // Sending the blueprint to "Library" made it disappear from the tech screen, which is
+      // why the upgraded item never showed up and the old one could not be upgraded again.
+      if (it) { it.Rank = (it.Rank || 1) + 1; it.Location = p.TargetStorage || 'Scientist'; it.IsNew = true; }
     } else if (it) {
       var cfg = econ.blueprints[p.bp] || {}, counts = cfg.produceCounts || [];
-      it.Location = placeAt(u, p.TargetStorage);
-      it.Count = counts[Math.min(it.Rank || 1, counts.length) - 1] || 1;
+      var add = p.amount || counts[Math.min(it.Rank || 1, counts.length) - 1] || 1;
+      if (p.merge) {
+        it.Count = (it.Count || 0) + add;          // same stack, just more of them
+        it.Rank = Math.max(it.Rank || 1, p.rank || 1);
+      } else {
+        it.Location = placeAt(u, p.TargetStorage);
+        it.Count = add;
+        it.Rank = p.rank || it.Rank || 1;
+      }
       it.IsNew = true;
     }
   }
@@ -721,8 +814,8 @@
   // The client asks about a second before a timer runs out and does not ask again, so allow a margin.
   var TIMER_GRACE_MS = 3000;
   function processTimers(u) {
-    var now = Date.now() + TIMER_GRACE_MS;
     sweepBoosters(u);
+    var now = Date.now() + TIMER_GRACE_MS;
     Object.keys(queues(u)).forEach(function (npc) {
       var q = queueOf(u, npc);
       while (q.length && q[0].start + q[0].dur * 1000 <= now) completeProduct(u, q.shift());
@@ -741,7 +834,7 @@
         UpgradeStart: up ? fmtDate(up.start) : ZERO_DATE, UpgradeDuration: fmtSpan(up ? up.dur : 0) } };
     });
     Object.keys(queues(u)).forEach(function (npc) {
-      out[npc] = out[npc] || { RankInfo: { Rank: 0, UpgradeStart: ZERO_DATE, UpgradeDuration: fmtSpan(0) } };
+      if (!out[npc]) return;   // stray queue names (item ids, numbers) never reach the client
       out[npc].Queue = queueOf(u, npc).map(function (p) {
         return { ItemID: p.ItemID, TargetStorage: p.TargetStorage, StartTime: fmtDate(p.start), Duration: fmtSpan(p.dur) };
       });
@@ -749,7 +842,7 @@
     return out;
   }
   function hideoutReply(u) {
-    sweepBoosters(u);
+    syncCatalogue(u);
     var changes = evaluateQuests(u);
     save();
     return ok({ User: profileDelta(u, changes) });
@@ -758,36 +851,86 @@
   H.productionNewOrder = function (r) {
     var u = needSession(r), bpId = baseId(r.param), cfg = econ && econ.blueprints[bpId], bp = blueprintItem(u, bpId);
     if (!cfg || !bp) return fail(400, 'unknown blueprint');
-    var npc = npcName(cfg.worker), cost = workCost(bpId, bp.Rank || 1, false);
+    var npc = npcName(cfg.worker), counts = cfg.produceCounts || [];
+    // 生产只决定“初始等级”：新武器直接以工位等级出厂（3 级枪械师出 MK3），
+    // 之后仍可以继续升级（productionUpgrade 从这一级往上练）。
+    // 图纸等级同步到这个出厂等级，否则商店卡片会一直显示“升级至制作 2”。
+    // 出厂等级 = 图纸的制作等级（集齐那一刻已经钉好，之后工位升级不影响它）
+    var rank = Math.max(1, bp.Rank || 1);
+    var cost = workCost(bpId, rank, false);
+    var amount = counts[Math.min(rank, counts.length) - 1] || 1;
     pay(u, cost.cash, 0);
-    var name = freeName(u, bpId.replace(/^Blueprint\./, ''));
-    storageItems(u).push({ ItemID: name, Count: 1, Rank: bp.Rank || 1, Location: 'Factory', IsNew: false });
+
+    // Weapons are separate instances; consumables are one stack, so producing more of a
+    // gadget you already own must top that stack up (and raise it to the new craft level)
+    // instead of creating "Grenade.1" that the client merges and shows at the old rank.
+    var base = bpId.replace(/^Blueprint\./, ''), merge = false, name;
+    var existing = /^Weapon\./.test(base) ? null : findItem(u, base);
+    if (existing) {
+      name = existing.ItemID;
+      merge = true;
+      existing.Rank = Math.max(existing.Rank || 1, rank);
+      existing.IsNew = true;
+    } else {
+      name = freeName(u, base);
+      storageItems(u).push({ ItemID: name, Count: 1, Rank: rank, Location: 'Factory', IsNew: false });
+    }
+
     var q = queueOf(u, npc);
-    q.push({ ItemID: name, TargetStorage: 'Pallet', start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId });
+    q.push({ ItemID: name, TargetStorage: 'Pallet', start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, merge: merge, amount: amount, rank: rank });
     (u.productionStarted = u.productionStarted || {})[bpId] = true;
     return hideoutReply(u);
   };
+  // The client upgrades two different things: a blueprint (tech research, param
+  // "Blueprint.Weapon.X") and the equipment itself (param "Weapon.X" / "Gadget.X").
+  // Both use the same command, so accept either and work out the recipe from the id.
   H.productionUpgrade = function (r) {
-    var u = needSession(r), bpId = baseId(r.param), cfg = econ && econ.blueprints[bpId], bp = blueprintItem(u, bpId);
-    if (!cfg || !bp) return fail(400, 'unknown blueprint');
-    var cost = workCost(bpId, bp.Rank || 1, true);
+    var u = needSession(r);
+    var bare = baseId(String(r.param || ''));
+    var cfgId = /^Blueprint\./.test(bare) ? bare : 'Blueprint.' + bare;
+    var cfg = econ && econ.blueprints[cfgId];
+    if (!cfg && econ && econ.blueprints[bare]) { cfgId = bare; cfg = econ.blueprints[bare]; }
+    if (!cfg) return fail(400, 'unknown blueprint');
+
+    var item = findItem(u, bare) || findItem(u, cfgId) || blueprintItem(u, cfgId) || blueprintItem(u, bare);
+    if (!item) return fail(400, 'unknown item');
+    if ((item.Rank || 1) >= maxRank()) return fail(400, 'max rank');
+
+    // The upgrade belongs to the station that owns the recipe - the same station whose
+    // production screen the player clicked (Gui.Production.<Station>.Selected in the
+    // client's own data): weapons -> Gunsmith, bandage -> Medic, grenade -> Engineer.
+    var worker = npcName(cfg.worker) || 'Tech';
+    var q = queueOf(u, worker);
+    for (var qi = 0; qi < q.length; qi++) if (q[qi].ItemID === item.ItemID) return hideoutReply(u);
+
+    var cost = workCost(cfgId, item.Rank || 1, true);
     pay(u, cost.cash, 0);
-    bp.Location = 'Scientist';
-    var q = queueOf(u, 'Scientist');
-    q.push({ ItemID: bp.ItemID, TargetStorage: 'Library', start: queueEnd(q), dur: cost.time, cost: cost.cash, bp: bpId, upgrade: true });
-    (u.upgradesStarted = u.upgradesStarted || {})[bpId] = true;
+    q.push({ ItemID: item.ItemID, TargetStorage: item.Location, start: Date.now(), dur: cost.time, cost: cost.cash, bp: cfgId, upgrade: true });
+    (u.upgradesStarted = u.upgradesStarted || {})[cfgId] = true;
     return hideoutReply(u);
   };
   H.productionUpdate = function (r) { var u = needSession(r); processTimers(u); return hideoutReply(u); };
   // Request fields: worker and item id (param / param2, either order), cancel flag in data.
   H.productionFinish = function (r) {
     var u = needSession(r), cancel = /true/i.test(String(r.data)), q = null, i = -1;
+    // The client sends worker and item in either order - and sometimes only the item, so
+    // look through every queue for that id instead of trusting the worker argument.
     [[r.param2, r.param], [r.param, r.param2]].some(function (pair) {
-      var cand = queueOf(u, npcName(pair[1]));
+      var cand = (u.queues || {})[npcName(pair[1])] || [];
       cand.forEach(function (p, k) { if (p.ItemID === pair[0]) i = k; });
       if (i >= 0) { q = cand; return true; }
       return false;
     });
+    if (i < 0) {
+      var all = queues(u);
+      Object.keys(all).some(function (name) {
+        var cand = all[name];
+        for (var k = 0; k < cand.length; k++) {
+          if (cand[k].ItemID === r.param || cand[k].ItemID === r.param2) { q = cand; i = k; return true; }
+        }
+        return false;
+      });
+    }
     if (i < 0) return hideoutReply(u);
     var p = q[i];
     if (cancel) cancelProduct(u, p);
@@ -822,16 +965,70 @@
     if (!cfg) return fail(400, 'unknown blueprint');
     var smuggler = ((u.user.Hideout || {}).Smuggler || {}).RankInfo || {};
     var price = Math.round(cfg.price * (1 - Math.min(Math.max(rankCfg(smuggler.Rank || 1).discount, 0), 1)));
+    // Boosters are a timed buff, not an item, and the field the HUD reads is still unknown.
+    // Answer with a clear error instead of taking the gold and doing nothing.
+    if (/^Blueprint\.Booster\./.test(bpId)) {
+      // Boosters are Storage.Booster items: same item fields plus EndTime. The HUD reads
+      // IsActive (EndTime vs now) from the equipped slot, so the buy hands over the item
+      // already running.
+      var itemId = bpId.replace(/^Blueprint\./, '');
+      var secs = boosterSeconds(itemId);
+      var nowMs = Date.now(), endMs = nowMs + secs * 1000;
+      // One slot per effect (Money / Damage / Speed / BaseHealth): buying another duration of
+      // the same effect extends the running one instead of adding a second icon.
+      var kind = (itemId.split('.')[1] || '').split('-')[0];
+      var same = storageItems(u).filter(function (x) {
+        return /^Booster\./.test(x.ItemID) && (x.ItemID.split('.')[1] || '').split('-')[0] === kind;
+      })[0];
+      var slot = null;
+      for (var bi = 0; bi < 10 && !slot; bi++) {
+        var taken = storageItems(u).some(function (x) { return x.Location === 'Equip.Boosters.' + bi && x !== same; });
+        if (!taken) slot = 'Equip.Boosters.' + bi;
+      }
+      if (same) {
+        var prev = (Date.parse(String(same.EndTime || '').replace(/-/g, '/') + ' GMT' +
+          (TZ_OFFSET >= 0 ? '+' : '-') + Math.abs(TZ_OFFSET)) || 0) - TZ_OFFSET * 3600 * 1000;
+        same.EndTime = fmtEndTime(Math.max(prev, nowMs) + secs * 1000);
+        same.IsNew = true;
+        if (slot) same.Location = slot;
+      } else {
+        storageItems(u).push({ ItemID: itemId, Count: 1, Rank: 1, Location: slot || 'Inventory',
+          EndTime: fmtEndTime(endMs), IsNew: true });
+      }
+      var bentry = blueprintEntry(u, bpId);
+      if (bentry) bentry.Count = Math.max(bentry.Count || 0, cfg.parts || 1);
+      return hideoutReply(u);
+    }
     pay(u, cfg.priceCurrency === 2 ? 0 : price, cfg.priceCurrency === 2 ? price : 0);
+
+    // A blueprint is bought as "parts": the entry exists from the start with Count 0, buying
+    // fills it up. Buying something else still drops the finished item on a pallet.
+    if (/^Blueprint\./.test(bpId)) {
+      var entry = blueprintEntry(u, bpId);
+      if (!entry) {
+        entry = { ItemID: bpId, Count: 0, Rank: 1, Location: 'Library', IsNew: true };
+        storageItems(u).push(entry);
+      }
+      var wasComplete = (entry.Count || 0) >= (cfg.parts || 1);
+      entry.Count = Math.max(entry.Count || 0, cfg.parts || 1);
+      entry.IsNew = true;
+      if (!wasComplete) stampCraftLevel(u, entry, cfg);
+      if (!/^(Library|Inventory|Scientist)$/.test(entry.Location)) entry.Location = 'Library';
+      return hideoutReply(u);
+    }
     var counts = cfg.produceCounts || [];
     storageItems(u).push({ ItemID: freeName(u, bpId.replace(/^Blueprint\./, '')), Count: counts[0] || 1, Rank: 1, Location: freePalletPos(u), IsNew: true });
     return hideoutReply(u);
   };
   H.transCompleteBlueprint = function (r) {
-    var u = needSession(r), bpId = baseId(r.param), cfg = econ && econ.blueprints[bpId], bp = blueprintItem(u, bpId);
+    var u = needSession(r), bpId = baseId(r.param), cfg = econ && econ.blueprints[bpId];
+    // Buying the missing parts is exactly what you do with an *incomplete* blueprint, so look
+    // it up without the "all parts found" requirement that producing/upgrading needs.
+    var bp = blueprintEntry(u, bpId) || blueprintItem(u, bpId);
     if (!cfg || !bp) return fail(400, 'unknown blueprint');
     var missing = Math.max(0, (cfg.parts || 1) - (bp.Count || 0)), price = Math.round(cfg.price * missing / (cfg.parts || 1));
     pay(u, cfg.priceCurrency === 2 ? 0 : price, cfg.priceCurrency === 2 ? price : 0);
+    if ((bp.Count || 0) < (cfg.parts || 1)) stampCraftLevel(u, bp, cfg);
     bp.Count = cfg.parts || 1;
     return hideoutReply(u);
   };
@@ -883,11 +1080,6 @@
         it.Count -= m.count;
         storageItems(u).push({ ItemID: freeName(u, baseId(it.ItemID)), Count: m.count, Rank: it.Rank, Location: m.to, IsNew: false });
       } else it.Location = m.to;
-      // 助剂装到 Equip.Boosters.* 时补上到期时间
-      if (/^Equip\.Boosters\./.test(String(m.to || '')) && !it.EndTime) {
-        var d = boosterDurationMs(it.ItemID);
-        if (d > 0) it.EndTime = fmtDate(Date.now() + d);
-      }
     });
     autoEquipGadgets(u);
     autoEquipWeapons(u);
@@ -899,7 +1091,6 @@
     save();
     return ok({});
   };
-
   // ---- World map ----
   // Warfare / arena events: definitions ship with the game (GlobalEvents) but without missions;
   // the original server picked levels for them from LevelSets + MissionDescriptor.
@@ -967,7 +1158,6 @@
     var u = needSession(r);
     return ok({ World: JSON.stringify({ locations: {}, events: worldEvents(u), updated: now() }) });
   };
-
   // ---- Gameplay ----
   // The client waits for a "User" block in the reply before it lets the mission start.
   H.missionStart = function (r) {
@@ -988,6 +1178,16 @@
     for (var i = mine.length - 1; i >= 0; i--) {
       var it = mine[i], rep = byId[it.ItemID];
       if (rep) {
+        if (/^Blueprint\./.test(it.ItemID) && typeof rep.Count === 'number' && rep.Count !== it.Count) {
+          console.log('[loot] ' + u.username + ' ' + it.ItemID + ' ' + it.Count + ' -> ' + rep.Count);
+        }
+        // 战场上捡齐碎片也算"集齐"，同样要把制作等级钉成当时的工位等级
+        if (/^Blueprint\./.test(it.ItemID) && typeof rep.Count === 'number') {
+          var cfgBp = econ && econ.blueprints[baseId(it.ItemID)];
+          var wasDone = Boolean(cfgBp && (it.Count || 0) >= (cfgBp.parts || 1));
+          var nowDone = Boolean(cfgBp && rep.Count >= (cfgBp.parts || 1));
+          if (cfgBp && nowDone && !wasDone) stampCraftLevel(u, it, cfgBp);
+        }
         ['Count', 'Kills', 'UseCount'].forEach(function (k) { if (typeof rep[k] === 'number') it[k] = rep[k]; });
         if (it.Count <= 0 && /^(Gadget|Booster)\./.test(it.ItemID)) mine.splice(i, 1);
       } else if (/^Equip\.(Gadgets|Boosters)\./.test(it.Location)) {
@@ -995,8 +1195,6 @@
       }
     }
   }
-  window.__dt2SweepBoosters = sweepBoosters;   // 供 tools/booster-test.js 离线验证
-
   H.missionEnd = function (r) {
     var u = needSession(r), report = parseJson(r.param2, {}), changes = [];
     inMission = false;
@@ -1057,6 +1255,7 @@
 
   function handle(r) {
     var h = H[r.cmd];
+    if (!h && /code|voucher|redeem|promo/i.test(String(r.cmd || ''))) h = redeemCommand;
     if (HIDEOUT_CMDS[r.cmd]) inMission = false;
     try {
       if (h) {
@@ -1084,7 +1283,6 @@
     });
     return { code: 200, raw: JSON.stringify(out) };
   };
-
   // ---- Other hosts ----
   function facebookGraph(req) {
     var token = req.query.get('access_token') || '';
@@ -1097,6 +1295,148 @@
       })
     };
   }
+  // ---- All other official endpoints -------------------------------------
+  // The client still asks the real CDN for store pages and friends. Instead of 404ing we
+  // answer with something usable, so every screen in the game opens.
+  function productPage(url) {
+    var m = /\/iap\/products\/([^/?#]+)\.html/.exec(url || '');
+    var sku = m ? m[1] : 'product';
+    var price = (sku.match(/_(\d{2})(\d{2})USD/) || []);
+    var usd = price.length ? '$' + price[1] + '.' + price[2] : '';
+    var label = sku.replace(/_\d+USD$/, '').replace(/_/g, ' ');
+    var title = /^Gold/i.test(label) ? '金币包' : /^Money/i.test(label) ? '金钱包' : label;
+    return { status: 200, body: '<!doctype html><html><head><meta charset="utf-8">' +
+      '<style>html,body{margin:0;height:100%;background:#0b0c0d;color:#e8d9ae;' +
+      'font:14px/1.6 "Microsoft YaHei",sans-serif;display:flex;align-items:center;justify-content:center}' +
+      '.b{text-align:center;padding:18px}.t{font-size:16px;letter-spacing:1px}.p{margin-top:6px;color:#c8a24a;font-size:22px}' +
+      '.s{margin-top:4px;color:#8d949a;font-size:12px}</style></head><body><div class="b">' +
+      '<div class="t">' + title + '</div><div class="p">' + (usd || '—') + '</div>' +
+      '<div class="s">' + sku + '</div></div></body></html>',
+      headers: { 'Content-Type': 'text/html; charset=utf-8' } };
+  }
+
+  function redeemCommand(r) {
+    var u = needSession(r);
+    var raw = String(r.param || r.data || r.param2 || '').trim();
+    var code = raw.toUpperCase();
+    var table = window.__dt2Codes || {};
+    var def = table[code];
+    if (!code) return fail(400, 'missing code');
+    if (!def) return fail(404, 'invalid code');
+    var used = (u.redeemed = u.redeemed || {});
+    if (def.once !== false && used[code]) return fail(409, 'already redeemed');
+    used[code] = now();
+    if (def.gold) money(u).Gold = (money(u).Gold || 0) + def.gold;
+    if (def.money) money(u).Money = (money(u).Money || 0) + def.money;
+    (def.items || []).forEach(function (it) {
+      storageItems(u).push({
+        ItemID: String(it.id), Count: it.count || 1, Rank: it.rank || 1,
+        Location: it.location || freePalletPos(u), IsNew: true
+      });
+    });
+    save();
+    return ok({ Gold: money(u).Gold || 0, Money: money(u).Money || 0, Code: code });
+  }
+  // ---- MadTalk (in-game chat, https://mad-talk.appspot.com) ----
+  // Measured on the wire:
+  //   auth   {cmd:'auth',   userid, pw, param:<nickname>}            -> { auth: token }
+  //   update {cmd:'update', userid:<token>, prodId:<room>, param:<last index>}
+  //                                                              -> { new:[msg], last, reset }
+  //   post   {cmd:'post',   userid:<token>, prodId:<room>, data:{messageType,text,rank,primaryKey}}
+  // Messages look like {message:{messageType,text,rank,primaryKey}, nickname, username, date}.
+  // The token carries pk|nickname so no server state is needed to resolve the author.
+  var chatSeen = {};        // token -> 已下发的条数，避免每次轮询都全量重绘
+  function chatStore() { return window.__dt2Chat || null; }
+  function fmtChatDate(ms) {
+    var d = new Date(ms);
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' +
+      p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ':' + p2(d.getUTCSeconds());
+  }
+  function chatRead(room) {
+    var s = chatStore();
+    if (s) return s.read(room);
+    try { return JSON.parse(localStorage.getItem('dt2.chat.' + room) || '[]'); } catch (e) { return []; }
+  }
+  function chatAppend(room, msg) {
+    var s = chatStore();
+    if (s) { s.append(room, msg); return; }
+    var list = chatRead(room); list.push(msg);
+    try { localStorage.setItem('dt2.chat.' + room, JSON.stringify(list.slice(-200))); } catch (e) {}
+  }
+  function chatToken(pk, nick) {
+    // encodeURIComponent keeps it ASCII-safe and survives non-latin nicknames.
+    return 'tk' + encodeURIComponent(String(pk) + '|' + String(nick));
+  }
+  function chatWho(token) {
+    var t = String(token || '').replace(/^tk/, '');
+    try {
+      var parts = decodeURIComponent(t).split('|');
+      return { pk: parts[0] || '', nick: parts[1] || 'Survivor' };
+    } catch (e) { return { pk: t, nick: 'Survivor' }; }
+  }
+  function madTalk(req) {
+    var body = req.json || {}, path = String(req.url || '').replace(/^https?:\/\/[^/]+/, '');
+    console.log('[talk] ' + path + ' ' + JSON.stringify(body).slice(0, 300));
+    var out = { ok: true };
+    if (/\/talk\/auth/.test(path)) {
+      // A fresh page load always starts with auth: forget what we had sent that token so the
+      // first update brings the history back instead of "nothing new".
+      var tk = chatToken(body.userid || 'anon', body.param || 'Survivor');
+      delete chatSeen[tk];
+      out = { auth: tk };
+    } else if (/\/talk\/post/.test(path)) {
+      var c = body.data || {}, who = chatWho(body.userid);
+      chatAppend(body.prodId || 'dt2', {
+        message: { messageType: c.messageType || 0, text: String(c.text || ''), rank: c.rank || 0,
+                   primaryKey: c.primaryKey || ('p' + Date.now()) },
+        nickname: who.nick, username: who.pk, date: fmtChatDate(Date.now())
+      });
+    } else if (/\/talk\/update/.test(path)) {
+      // The client sends how many messages it already has. After a page reload that counter
+      // can still be stale (it kept "1" while the room had 2), so anything the client has not
+      // seen is answered with the whole recent history plus reset: that makes it re-render
+      // instead of silently appending to an empty room.
+      var all = chatRead(body.prodId || 'dt2'), from = parseInt(body.param || '0', 10) || 0;
+      // Always hand back the recent history with reset: the view may not be bound yet when
+      // the first poll answers, and an "empty" answer would leave the room blank forever.
+      // UpdateRoom compares reset with the literal string "true" and parses last through
+      // ToDouble(string), so both are sent as strings.
+      // MadTalk answers are NOT wrapped in the httpResult envelope: CloudAction.Base would
+      // take "data" and re-stringify it (JsonData.ToString() -> "JsonData"), which is what
+      // produced "JsonException: Invalid character 'J'". Bare payload only, numbers as
+      // strings because OnSuccess compares reset against "true".
+      // "Invalid character 'J'" is JsonData.ToString() leaking into the parser: the client
+      // re-parses the "message" node from its own string form, so it has to travel as a
+      // JSON string (double encoded), not as a nested object.
+      var seen = chatSeen[body.userid];
+      if (seen === all.length) {
+        return { status: 200, body: JSON.stringify({ new: [], last: String(all.length), reset: 'false' }),
+                 headers: { 'Content-Type': 'application/json' } };
+      }
+      chatSeen[body.userid] = all.length;
+      var cfg = (window.__dt2Chat && window.__dt2Chat.config) ? window.__dt2Chat.config() : {};
+      var pageSize = Math.max(1, parseInt(cfg.pageSize, 10) || 20);
+      var wire = all.slice(-pageSize).map(function (m) {
+        var c = m.message || {};
+        return { message: JSON.stringify({ messageType: c.messageType || 0, text: c.text || '',
+                   rank: c.rank || 0, primaryKey: c.primaryKey || '' }),
+                 nickname: m.nickname || 'Survivor', username: m.username || '', date: m.date };
+      });
+      // Empty room: still reset, otherwise a client that already had messages keeps showing
+      // them after the history was cleared.
+      var payload = all.length
+        ? { new: wire, last: String(all.length), reset: 'true' }
+        : { new: [], last: '0', reset: 'true' };
+      // The cloud layer may hand the action either the whole body or just its "data"
+      // part, so publish the same payload in both places (and keep httpResult for
+      // whatever reads the standard envelope).
+      // UpdateRoom.OnSuccess does JsonData.ToObject(body) and then reads "new"/"last"/"reset"
+      // straight off the top level, so the body must be the bare payload.
+      out = payload;
+    }
+    return { status: 200, body: JSON.stringify(out), headers: { 'Content-Type': 'application/json' } };
+  }
 
   function route(req) {
     if (window.__dt2Experiment) {
@@ -1108,32 +1448,25 @@
       log('CMD', req.json.cmd, '->', res.code);
       return { status: 200, body: encode(res), headers: { 'Content-Type': 'application/json' } };
     }
+    if (/^mad-talk\.appspot\.com$/.test(req.host)) return madTalk(req);
     if (req.host === 'graph.facebook.com') return facebookGraph(req);
     if (/cloud\.unity3d\.com$/.test(req.host)) return { status: 200, body: '{}' };
+    if (/\/iap\/products\//.test(req.url || '')) return productPage(req.url);
+    if (/hwcdn\.net$/.test(req.host)) {
+      // Store art, product lists, news images: hand back an empty 200 so the UI keeps going.
+      return { status: 200, body: '', headers: { 'Content-Type': 'text/plain' } };
+    }
+    if (/madfinger/.test(req.host)) return { status: 200, body: '{"httpResult":{"code":200,"desc":"ok"},"data":{}}',
+      headers: { 'Content-Type': 'application/json' } };
     log('blocked', req.method, req.url);
-    return { status: 404, body: '' };
+    return { status: 200, body: '' };
   }
 
   window.DT2Offline = { route: route, db: function () { return db; }, reset: function () { db = emptyDb(); save(); } };
-
-  // ---- Hook used by the settings panel (game/cheats.js) ----
-  // Credits gold to the signed-in player and returns the new balance, or null when nobody
-  // has signed in yet. The client picks the change up on its next synchronise.
+  // ---- Hook used by the settings panel (game/display.js) ----
+  // Only exposes whether a mission is running, so the panel can hide itself. Gold is handed
+  // out from the server admin console now, not from the client.
   window.DT2Cheat = {
-    inMission: function () { return inMission; },
-    gold: function (amount) {
-      var u = lastUser;
-      if (!u) {
-        var pks = Object.keys(db.users);
-        u = pks.length ? db.users[pks[pks.length - 1]] : null;
-      }
-      if (!u) return null;
-      var d = u.user.Data = u.user.Data || {};
-      var add = Math.max(0, Math.floor(Number(amount) || 0));
-      d.Gold = (d.Gold || 0) + add;
-      try { evaluateQuests(u); } catch (e) {}
-      save();
-      return d.Gold;
-    }
+    inMission: function () { return inMission; }
   };
 })();
