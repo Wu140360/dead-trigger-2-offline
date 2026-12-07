@@ -159,6 +159,20 @@ POST /api/audio-log  → data/audio.log   音频采样（A）与合成点击（C
 
 提交信息格式：`<范围>: <做了什么>`，正文写验证方式与结果。
 
+**文档同步（合入 main 的必须项）**
+
+改动不更新文档，视为没做完。对照表：
+
+| 改动类型 | 要同步的内容 |
+|---|---|
+| 新增 / 删除功能 | 本 README「功能一览」+ `CHANGELOG.md` |
+| 拆分 / 移动文件 | 本 README「目录结构」，以及引用旧路径的文档 |
+| 判定逻辑、参数变化 | 对应 `docs/` 文档 + `CHANGELOG.md` |
+| 新增调试参数或日志 | 本 README「调试与日志」 |
+| 新增已知限制 | 本 README「已知问题」 |
+
+文档索引：[README](README.md) · [CHANGELOG](CHANGELOG.md) · [触屏与暂停检测](docs/触屏与暂停检测.md)
+
 **脚本缓存**
 
 服务端对静态文件发 `Cache-Control: no-store`，脚本改了刷新即生效；`index.html` 里的
