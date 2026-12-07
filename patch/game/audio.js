@@ -321,20 +321,14 @@
     } catch (e) {}
   }
 
-  var lastPing = 0;
-
+  // 静音 ping 只作为"顽固引擎"的兜底：每个上下文一生只播一次（1 个采样、几乎无声），
+  // 正常情况下靠 resume() 就够了，不再每次手势都制造音源。
   function resume(reason) {
-    var now = Date.now();
     allContexts().forEach(function (c) {
       if (!c || !c.resume) return;
-      // 已经在跑就不用每次都 ping：只在刚恢复上下文、或距上次 >3 秒时补一次
-      if (c.state === 'running') {
-        if (now - lastPing > 3000) { silentPing(c); lastPing = now; }
-        return;
-      }
-      lastPing = now;
+      if (c.state === 'running') return;          // 已经在跑，什么都不用做
       c.resume().then(function () {
-        silentPing(c);
+        if (!c.__dt2Pinged) { c.__dt2Pinged = true; silentPing(c); }
         if (/diag/.test(location.search)) console.log('[audio] resumed by ' + reason);
       }).catch(function () {});
     });
