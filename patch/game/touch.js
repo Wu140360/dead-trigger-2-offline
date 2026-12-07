@@ -504,9 +504,12 @@
     return a ? a.sfx : 0;
   }
 
+  var enterSfx = 0, enterDebt = 0;
+
   function enterMenuMode(reason) {
     if (menuMode) return;
     logEv('menu-enter', { reason: reason || 'tap' });
+    enterSfx = sfxCount(); enterDebt = sfxDebt();
     menuMode = true;
     if (pad) pad.classList.add('paused');
     if (stick) stick.style.display = 'none';
@@ -531,32 +534,27 @@
         var dSfx = sfxCount() - s0, dDebt = sfxDebt() - d0;
         var excess = dSfx - dDebt;
         logEv('pause-check', { excess: excess, dSfx: dSfx, dDebt: dDebt });
-        if (excess <= 0) enterMenuMode('quiet-900ms');
+        if (excess <= 0) enterMenuMode('quiet-700ms');
         else logEv('pause-miss', { excess: excess });
-      }, 900);
+      }, 700);
     }, 300);
   }
 
-  // 菜单态下每秒核对一次：扣掉点击音后仍有净增，说明已经在战斗里，自动恢复
-  var chkSfx = 0, chkTap = 0;
+  // 菜单态下每 250ms 核对一次；用累计口径（自进入菜单起算），
+  // 这样一次点击的 2+1 次音效不会被窗口边界拆开而误判。
   setInterval(function () {
     if (!menuMode || !inMission) return;
-    var nowSfx = sfxCount(), nowDebt = sfxDebt();
-    if (!chkSfx) { chkSfx = nowSfx; chkTap = nowDebt; return; }
-    var dSfx = nowSfx - chkSfx, dDebt = nowDebt - chkTap;
-    chkSfx = nowSfx; chkTap = nowDebt;
-    var excess = dSfx - dDebt;
+    var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
     if (excess >= 1) {
-      logEv('resume-by-sfx', { excess: excess, dSfx: dSfx, dDebt: dDebt });
+      logEv('resume-by-sfx', { excess: excess });
       exitMenuMode('sfx-resume');
     }
-  }, 1000);
+  }, 250);
 
   function exitMenuMode(reason) {
     if (!menuMode) return;
     logEv('menu-exit', { reason: reason || 'tap' });
     menuMode = false;
-    chkSfx = 0; chkTap = 0;
     clearTimeout(menuTimer);
     if (pad) pad.classList.remove('paused');
     applyStickScheme();
