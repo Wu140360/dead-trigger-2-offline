@@ -534,24 +534,44 @@
   // 点暂停键：等"游戏安静下来"再判。
   // 暂停后游戏的所有声音会停，所以"距最近一次游戏声音 ≥300ms"就是可靠的暂停信号；
   // 反过来，没点中时战斗音效不断，安静永远攒不够。
+  function clickSounds() {
+    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
+    return a ? (a.clickSounds || 0) : 0;
+  }
+
   function pauseTap(x, y) {
     logEv('pause-tap', { x: Math.round(x), y: Math.round(y) });
+    var c0 = clickSounds();
     tap(x, y);
-    var waited = 0, STEP = 100, MAX = 1200;
-    var timer = setInterval(function () {
-      waited += STEP;
-      if (!inMission || menuMode || waited > MAX) {
-        clearInterval(timer);
-        if (!inMission || menuMode) logEv('pause-skip', { inMission: inMission, menu: menuMode });
-        else logEv('pause-timeout', {});
-        return;
+
+    // 第一步：这一下到底有没有被游戏 UI 接住？接住会播那次 0.046s 点击音。
+    // 判定区放宽后靠这个来排除"点在按钮旁边"的误触。
+    setTimeout(function () {
+      if (!inMission || menuMode) { logEv('pause-skip', { inMission: inMission, menu: menuMode }); return; }
+      if (clickSounds() - c0 <= 0) {
+        logEv('pause-noclick', { x: Math.round(x), y: Math.round(y) });
+        return;                                  // 没点中任何按钮 → 什么都不做
       }
-      if (Date.now() - lastSoundAt() >= 300) {
-        clearInterval(timer);
-        logEv('pause-confirmed', { waited: waited });
-        enterMenuMode('silence-300ms');
-      }
-    }, STEP);
+      waitSilence();
+    }, 250);
+
+    function waitSilence() {
+      var waited = 0, STEP = 100, MAX = 1200;
+      var timer = setInterval(function () {
+        waited += STEP;
+        if (!inMission || menuMode || waited > MAX) {
+          clearInterval(timer);
+          if (!inMission || menuMode) logEv('pause-skip', { inMission: inMission, menu: menuMode });
+          else logEv('pause-timeout', {});
+          return;
+        }
+        if (Date.now() - lastSoundAt() >= 300) {
+          clearInterval(timer);
+          logEv('pause-confirmed', { waited: waited });
+          enterMenuMode('click+silence');
+        }
+      }, STEP);
+    }
   }
 
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
@@ -596,12 +616,12 @@
   }
 
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
-  // 暂停键矩形（截图 1080×483 实测 x 28~92 / y 22~78，各留一点余量）。
-  // 之前放得太宽，点在按钮旁边也会触发"静默判定"，在安静时刻被误判成暂停 → 按键闪一下。
+  // 暂停区放宽（适配不同分辨率）：按钮实测 x 2.6~8.6% / y 4.5~16.1%，取约 2 倍余量。
+  // 放宽不会误触：真正收起还要求"这次点击被 UI 接住"（有点击音），详见 pauseTap。
   function inPauseZone(x, y) {
     var s = windowSize();
-    return x >= s.w * 0.020 && x <= s.w * 0.092 &&
-           y >= s.h * 0.038 && y <= s.h * 0.172;
+    return x >= s.w * 0.010 && x <= s.w * 0.115 &&
+           y >= s.h * 0.020 && y <= s.h * 0.200;
   }
 
   // ---------------------------------------------------------------- 动作按钮
