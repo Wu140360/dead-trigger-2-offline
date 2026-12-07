@@ -208,7 +208,10 @@
 
   // 点 UI：挪到目标点 → 按下 → 隔一帧抬起。
   // 抬起后不能立刻挪走：引擎要等 mouseup 结算完才判定"点中了"，位置一离开就落空。
+  var tapCount = 0;
+
   function tap(x, y) {
+    tapCount++;
     warp(x, y);
     setTimeout(function () {
       mouseButton(0, true, x, y);
@@ -456,7 +459,51 @@
   // ---------------------------------------------------------------- 菜单态
   // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
-  var menuMode = false, menuTimer = null;
+  var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
+
+  function sfxCount() {
+    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
+    return a ? a.sfx : 0;
+  }
+
+
+  function sfxCount() {
+    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
+    return a ? a.sfx : 0;
+  }
+
+  function enterMenuMode() {
+    if (menuMode) return;
+    menuMode = true;
+    if (pad) pad.classList.add('paused');
+    if (stick) stick.style.display = 'none';
+    hideStick();
+    releaseAll();
+    console.log('[touch] 进入菜单态，收起动作按钮');
+    // 2.5 秒后核对：暂停菜单里的音效基本都是我们自己点击产生的（一次点击一声），
+    // 扣掉这部分后仍有多次音效，才说明真的还在战斗里（点歪没暂停）。
+    menuSfxBase = sfxCount();
+    menuTapBase = tapCount;
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(function () {
+      if (!menuMode) return;
+      if ((sfxCount() - menuSfxBase) - (tapCount - menuTapBase) >= 3) {
+        console.log('[touch] 暂停后仍有大量音效 → 未真正暂停，恢复按钮');
+        exitMenuMode();
+      } else {
+        menuTimer = setTimeout(exitMenuMode, 20000);
+      }
+    }, 2500);
+  }
+
+  function exitMenuMode() {
+    if (!menuMode) return;
+    menuMode = false;
+    clearTimeout(menuTimer);
+    if (pad) pad.classList.remove('paused');
+    applyStickScheme();
+    console.log('[touch] 退出菜单态，恢复动作按钮');
+  }
 
   // 暂停键的精确矩形（截图 1080×483 实测 x 28~92 / y 22~78，按屏幕比例换算，留 6px 容差）
   function inPauseZone(x, y) {
