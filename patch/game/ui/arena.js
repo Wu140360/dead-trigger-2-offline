@@ -34,8 +34,9 @@
     return rows.slice(0, 10).map(function (r, i) {
       var name = String(r.user || '?');
       if (name.length > 8) name = name.slice(0, 8) + '…';
-      return (i + 1) + '. ' + name + '  ' + r.score + '分  ' + fmtTime(r.time) + '  ' + r.kills + '杀' +
-        (r.mine ? ' ←' : '');
+      var tag = /FAIL|KILLED/i.test(r.result || '') ? '' : '★';
+      return (i + 1) + '. ' + name + '  ' + r.score + '分  ' + fmtTime(r.time) + '  ' +
+        r.kills + '杀/' + (r.waves || 0) + '波 ' + tag + (r.mine ? ' ←' : '');
     }).join('\n');
   }
 
