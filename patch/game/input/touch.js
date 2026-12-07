@@ -493,6 +493,13 @@
         }
       } else {
         if (!a.dragged) {
+          // 菜单态第一下轻点：放行原生触摸。暂停菜单期间我们的点击都是合成的，
+          // 引擎收不到可信输入，退出后会像刚进关卡一样"要再点一下才解锁"。
+          if (menuMode && !menuTapDone) {
+            menuTapDone = true;
+            logEv('menu-firsttap', { x: Math.round(a.x0), y: Math.round(a.y0) });
+            return;
+          }
           e.preventDefault();
           if (inPauseZone(a.x0, a.y0)) {
             if (menuMode) { exitMenuMode(); tap(a.x0, a.y0); }
@@ -541,6 +548,7 @@
     enterSfx = sfxCount();
     enterMusic = musicCount();
     menuMode = true;
+    menuTapDone = false;      // 菜单里第一下轻点要放行给引擎（见 onEnd）
     if (pad) pad.classList.add('paused');
     if (stick) stick.style.display = 'none';
     hideStick();
