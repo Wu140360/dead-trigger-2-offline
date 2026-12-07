@@ -158,6 +158,7 @@
 
   // ---------------------------------------------------------------- 键鼠事件
   var dbg = { look: 0, last: 0, keys: 0 };
+  var lastTouchAt = 0;      // 最后一次触摸的时间戳
 
   // 关键判定点上报到服务端 data/touch.log（与游戏日志分开）
   var evRing = [], sendQ = [], sending = false;
@@ -371,6 +372,7 @@
         role = 'ui';
       }
       downCount++;
+      lastTouchAt = Date.now();
       active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false, sent: false };
       if (role === 'stick' && !menuMode) showStick(t.clientX, t.clientY);
     }
@@ -441,6 +443,7 @@
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i], a = active[t.identifier];
       upCount++;
+      lastTouchAt = Date.now();
       delete active[t.identifier];
       if (!a) continue;
       if (a.role === 'stick') {
@@ -527,6 +530,8 @@
   // 所以"扣掉点击后的净增 ≥1"就是干净的恢复信号（累计口径，不受窗口边界影响）。
   function checkResume(why) {
     if (!menuMode || !inMission) return;
+    // 触摸后 700ms 内的声音多半来自这次点击（菜单项可能一次触发 4 声），先不算
+    if (Date.now() - lastTouchAt < 700) return;
     var excess = (sfxCount() - enterSfx) - (sfxDebt() - enterDebt);
     if (excess >= 1) {
       logEv('resume-by-sfx', { excess: excess, via: why });
