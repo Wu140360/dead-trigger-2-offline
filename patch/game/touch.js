@@ -446,8 +446,12 @@
       } else {
         if (!a.dragged) {
           e.preventDefault();
-          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); toggleMenuMode(); }
-          else { tap(a.x0, a.y0); }
+          if (inPauseZone(a.x0, a.y0)) {
+            if (menuMode) { exitMenuMode(); tap(a.x0, a.y0); }
+            else pauseTap(a.x0, a.y0);
+          } else {
+            tap(a.x0, a.y0);
+          }
         }
         else if (uiDrag && uiDrag.id === t.identifier) mouseButton(0, false, t.clientX, t.clientY);
       }
@@ -460,7 +464,7 @@
   // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
   var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
-  var sfxPerTap = 3;        // 实测：暂停菜单里点一下屏幕会产生 3 次音效，先按这个基准扣
+  var sfxPerTap = 3;        // 实测：一次点击固定 3 次音效（按下 2 + 抬起 1），关卡内外一致
 
   function sfxCount() {
     var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
@@ -471,10 +475,6 @@
   function sfxCount() {
     var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
     return a ? a.sfx : 0;
-  }
-
-  function toggleMenuMode() {
-    if (menuMode) exitMenuMode(); else enterMenuMode();
   }
 
   function enterMenuMode() {
@@ -484,25 +484,28 @@
     if (stick) stick.style.display = 'none';
     hideStick();
     releaseAll();
-    console.log('[touch] 进入菜单态，收起动作按钮');
-    // 2.5 秒后核对：暂停菜单里的音效基本都是我们自己点击产生的（一次点击一声），
-    // 扣掉这部分后仍有多次音效，才说明真的还在战斗里（点歪没暂停）。
-    menuSfxBase = sfxCount();
-    menuTapBase = tapCount;
+    console.log('[touch] 确认已打开暂停界面 → 收起按键与摇杆');
     clearTimeout(menuTimer);
-    menuTimer = setTimeout(function () {
-      if (!menuMode) return;
-      var dSfx = sfxCount() - menuSfxBase;
-      var dTap = tapCount - menuTapBase;
-      if (dTap > 0 && dSfx > 0) sfxPerTap = Math.max(1, Math.round(dSfx / dTap));  // 自适应
+    menuTimer = setTimeout(exitMenuMode, 20000);      // 兜底
+  }
+
+  // 点暂停键的完整流程：先合成点击，再听声音判断这一下有没有真的打开暂停界面。
+  // 一次点击固定产生 3 次音效（按下 2 + 抬起 1，关卡内外都一样），
+  // 所以扣掉 tapCount*3 后仍有净增 = 战斗音效还在 = 没点中，不动按键。
+  function pauseTap(x, y) {
+    var sfx0 = sfxCount(), tap0 = tapCount;
+    tap(x, y);
+    setTimeout(function () {
+      if (!inMission || menuMode) return;
+      var dSfx = sfxCount() - sfx0;
+      var dTap = tapCount - tap0;               // tap() 已把这一次算进去了
       var excess = dSfx - dTap * sfxPerTap;
-      if (excess >= 4) {
-        console.log('[touch] 暂停后仍有战斗音效（净增 ' + excess + '）→ 未真正暂停，恢复按钮');
-        exitMenuMode();
-      } else {
-        menuTimer = setTimeout(exitMenuMode, 20000);
+      if (excess > 0) {
+        console.log('[touch] 暂停键没点中（战斗音效净增 ' + excess + '），保持按键显示');
+        return;
       }
-    }, 2500);
+      enterMenuMode();
+    }, 800);
   }
 
   // 菜单态下每秒核对一次：扣掉点击音后仍有净增，说明已经在战斗里，自动恢复
@@ -513,7 +516,6 @@
     if (!chkSfx) { chkSfx = nowSfx; chkTap = nowTap; return; }
     var dSfx = nowSfx - chkSfx, dTap = nowTap - chkTap;
     chkSfx = nowSfx; chkTap = nowTap;
-    if (dTap > 0 && dSfx > 0) sfxPerTap = Math.max(1, Math.round(dSfx / dTap));
     var excess = dSfx - dTap * sfxPerTap;
     if (excess >= 4) {
       console.log('[touch] 菜单态下出现战斗音效（净增 ' + excess + '）→ 恢复按钮');
