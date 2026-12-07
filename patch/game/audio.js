@@ -34,6 +34,7 @@
   };
 
   var recent = [];         // 最近播放明细（模块级，供 DT2Audio.recent() 读取）
+  var lastSoundAt = 0;     // 最近一次"真正的游戏声音"（非点击音、非内部 ping）
   var nativeAac = null;    // null=未知 / true=可用 / false=不可用
   var decoder = null;      // faad2 实例
   var queue = Promise.resolve();
@@ -149,6 +150,7 @@
             seen.set(b, now);
             if (loopish || b.duration > 6) stat.music++;
             else stat.sfx++;
+            lastSoundAt = Date.now();
             recent.push({ dur: Math.round(b.duration * 100) / 100, loop: !!this.loop, loopish: !!loopish });
             if (recent.length > 12) recent.shift();
           }
@@ -371,7 +373,7 @@
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
                cacheHits: stat.cacheHits, failed: stat.failed,
                starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music,
-               clickSounds: stat.clickSounds, internal: stat.internal };
+               clickSounds: stat.clickSounds, internal: stat.internal, lastSoundAt: lastSoundAt };
     },
     resume: function () { resume('manual'); },
     beep: beep,

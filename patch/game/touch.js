@@ -526,19 +526,32 @@
   // 点暂停键：合成点击后观察 250ms。
   // 点击音（0.046s）和内部静音 ping 都已在 audio.js 里剔除，
   // 所以这 250ms 内只要出现任何 sfx/music，就说明游戏还在出声、没进入暂停。
+  function lastSoundAt() {
+    var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
+    return a ? (a.lastSoundAt || 0) : 0;
+  }
+
+  // 点暂停键：等"游戏安静下来"再判。
+  // 暂停后游戏的所有声音会停，所以"距最近一次游戏声音 ≥300ms"就是可靠的暂停信号；
+  // 反过来，没点中时战斗音效不断，安静永远攒不够。
   function pauseTap(x, y) {
-    var sfx0 = sfxCount(), music0 = musicCount();
     logEv('pause-tap', { x: Math.round(x), y: Math.round(y) });
     tap(x, y);
-    setTimeout(function () {
-      if (!inMission || menuMode) { logEv('pause-skip', { inMission: inMission, menu: menuMode }); return; }
-      var dSfx = sfxCount() - sfx0, dMusic = musicCount() - music0;
-      if (dSfx === 0 && dMusic === 0) {
-        enterMenuMode('silent-250ms');
-      } else {
-        logEv('pause-miss', { dSfx: dSfx, dMusic: dMusic });
+    var waited = 0, STEP = 100, MAX = 1200;
+    var timer = setInterval(function () {
+      waited += STEP;
+      if (!inMission || menuMode || waited > MAX) {
+        clearInterval(timer);
+        if (!inMission || menuMode) logEv('pause-skip', { inMission: inMission, menu: menuMode });
+        else logEv('pause-timeout', {});
+        return;
       }
-    }, 250);
+      if (Date.now() - lastSoundAt() >= 300) {
+        clearInterval(timer);
+        logEv('pause-confirmed', { waited: waited });
+        enterMenuMode('silence-300ms');
+      }
+    }, STEP);
   }
 
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
