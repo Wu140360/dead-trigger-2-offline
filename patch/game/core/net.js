@@ -73,6 +73,29 @@
   }
 
   // ---- Fake XMLHttpRequest ----
+  // 探针：把"没有走 bridge"的请求（fetch / 其他出口）也记一份，用来确认排行榜到底有没有发包
+  (function logFetch() {
+    try {
+      var real = window.__RealFetch = window.fetch;
+      if (!real) return;
+      var last = 0;
+      window.fetch = function (input) {
+        try {
+          var u = String(input && input.url || input);
+          // 只记"外网"请求（站内请求是我们自己的日志/接口，记了也没意义，还会递归）
+          var local = u.charAt(0) === '/' || u.indexOf(location.host) >= 0;
+          var now = Date.now();
+          if (!local && now - last > 300) {
+            last = now;
+            real('/api/touch-log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tag: 'net-fetch', data: { url: u.slice(0, 200) } }) }).catch(function () {});
+          }
+        } catch (e) {}
+        return real.apply(this, arguments);
+      };
+    } catch (e) {}
+  })();
+
   var RealXHR = window.__RealXMLHttpRequest = window.XMLHttpRequest;
   function isLocal(url) {
     try { return new URL(url, location.href).origin === location.origin; } catch (e) { return true; }
