@@ -14,6 +14,7 @@
 | 触屏操控 | `touch.js` + `controls.js` | 关卡内虚拟摇杆/视角/动作按钮（多指），关卡外轻点=点击、拖动=平移、双指=缩放 |
 | 服务器桥接 | `config.js` `gate.js` `net.js` `server.js` | 登录令牌、云端请求转到 `POST /api/route` |
 | 安卓音频 | `audio.js` `mp4aac.js` `aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有 AAC 解码器；用内置 faad2 接管 `decodeAudioData` |
+| 触屏模拟层 | `touch.js` `controls.js` | 引擎层不支持触摸，在页面层把触摸翻译成 WASD / movementX / 鼠标点击；按游戏 `PlayerControlsTouch` 的左右区模型组织 |
 
 金币不再由客户端发放，改由服务端管理后台操作。
 
@@ -47,6 +48,7 @@ patch/game/            覆盖到游戏 game/ 目录
 
   debug/               调试工具（只在 URL 带参数时由 index.html 动态加载）
     audiodiag.js       ?audiodiag 音频状态面板 + 测试音
+    touchdebug.js      ?touchdebug 触屏统计 + 暂停判定事件（可折叠）
     touchdebug.js      ?touchdebug 触屏手势统计面板
 
 tools/
@@ -93,6 +95,10 @@ DT2UI.section({
 - 点击后默认整块重渲染；如果需要保留滚动位置或特殊处理，把 `refresh` 设为 `false` 自己处理
 - 战斗状态统一由 `ui.js` 轮询 `GET /api/game/state`，其它模块用 `DT2UI.inMission()` 读取
 
+## 相关文档
+
+- [触屏与暂停检测](docs/触屏与暂停检测.md)：区域模型、视角/点击合成、暂停判定的完整流程与参数
+
 ## 调试工具约定
 
 调试代码不写进功能模块，统一放 `patch/game/debug/`：
@@ -106,6 +112,10 @@ DT2UI.section({
 ## 分支约定
 
 `main` 只放验证过的代码；实验性改动走支线，实测通过后再合并。
+
+## 相关文档
+
+- [触屏与暂停检测](docs/触屏与暂停检测.md)：区域模型、视角/点击合成、暂停判定的完整流程与参数
 
 ## 调试工具约定
 
