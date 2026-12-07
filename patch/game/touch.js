@@ -441,13 +441,13 @@
       else if (a.role === 'look') {
         if (!a.dragged) {
           if (!firstTapDone) { firstTapDone = true; }   // 每关第一下放行，让引擎"预热"
-          else { e.preventDefault(); tap(a.x0, a.y0); exitMenuMode(); }
+          else { e.preventDefault(); tap(a.x0, a.y0); }
         }
       } else {
         if (!a.dragged) {
           e.preventDefault();
-          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); enterMenuMode(); }
-          else { exitMenuMode(); tap(a.x0, a.y0); }
+          if (inPauseZone(a.x0, a.y0)) { tap(a.x0, a.y0); toggleMenuMode(); }
+          else { tap(a.x0, a.y0); }
         }
         else if (uiDrag && uiDrag.id === t.identifier) mouseButton(0, false, t.clientX, t.clientY);
       }
@@ -471,6 +471,10 @@
   function sfxCount() {
     var a = window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats() : null;
     return a ? a.sfx : 0;
+  }
+
+  function toggleMenuMode() {
+    if (menuMode) exitMenuMode(); else enterMenuMode();
   }
 
   function enterMenuMode() {
@@ -501,7 +505,24 @@
     }, 2500);
   }
 
+  // 菜单态下每秒核对一次：扣掉点击音后仍有净增，说明已经在战斗里，自动恢复
+  var chkSfx = 0, chkTap = 0;
+  setInterval(function () {
+    if (!menuMode || !inMission) return;
+    var nowSfx = sfxCount(), nowTap = tapCount;
+    if (!chkSfx) { chkSfx = nowSfx; chkTap = nowTap; return; }
+    var dSfx = nowSfx - chkSfx, dTap = nowTap - chkTap;
+    chkSfx = nowSfx; chkTap = nowTap;
+    if (dTap > 0 && dSfx > 0) sfxPerTap = Math.max(1, Math.round(dSfx / dTap));
+    var excess = dSfx - dTap * sfxPerTap;
+    if (excess >= 4) {
+      console.log('[touch] 菜单态下出现战斗音效（净增 ' + excess + '）→ 恢复按钮');
+      exitMenuMode();
+    }
+  }, 1000);
+
   function exitMenuMode() {
+    chkSfx = 0; chkTap = 0;
     if (!menuMode) return;
     menuMode = false;
     clearTimeout(menuTimer);
