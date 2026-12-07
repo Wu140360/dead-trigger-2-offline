@@ -634,6 +634,10 @@
     clearTimeout(menuTimer);
     if (pad) pad.classList.remove('paused');
     applyStickScheme();
+    // 菜单里点击会把光标带到菜单按钮上；退出后先把光标位置复位，
+    // 否则下一批 movementX 携带的坐标和引擎缓存的位置对不上，头几帧视角会被吃掉。
+    setHome();
+    warp(HOME.x, HOME.y);
     console.log('[touch] 退出菜单态，恢复动作按钮');
   }
 
