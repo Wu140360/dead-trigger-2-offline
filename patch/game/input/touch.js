@@ -521,7 +521,7 @@
   // ---------------------------------------------------------------- 菜单态
   // 暂停菜单是覆盖层，3D 场景还在渲染，靠 draw call 判不出来。
   // 改成确定性信号：玩家点了左上角暂停键 → 收起动作按钮；之后任意一次屏幕点击即恢复。
-  var menuMode = false, menuTimer = null, menuSfxBase = 0, menuTapBase = 0;
+  var menuMode = false, menuTimer = null, menuTapDone = false;
 
   // 声音检测模块（audiodetect.js）；旧版把检测放在 DT2Audio 里，这里做兼容兜底
   function SND() {
