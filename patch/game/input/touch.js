@@ -371,9 +371,7 @@
       if (active[t.identifier]) continue;
       var a = areas();
       var role;
-      if (menuMode) {
-        role = 'ui';                     // 菜单里只做点击，不出现摇杆、不转视角
-      } else if (inMission) {
+      if (inMission) {
         if (countRole('look') === 0 && inArea(a.look, t.clientX, t.clientY)) role = 'look';
         else if (countRole('stick') === 0 && inArea(a.move, t.clientX, t.clientY)) role = 'stick';
         else role = 'ui';
@@ -383,7 +381,7 @@
       downCount++;
       lastTouchAt = Date.now();
       active[t.identifier] = { role: role, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, dragged: false, sent: false };
-      if (role === 'stick' && !menuMode) showStick(t.clientX, t.clientY);
+      if (role === 'stick' && !menuMode) showStick(t.clientX, t.clientY);   // 菜单态不画摇杆
     }
     // 关卡外：两根手指一落下就进缩放（否则第二根手指会被当成新的拖动起点，地图会跳）
     if (!inMission && !pinch && countRole('ui') >= 2) startPinch(e);
@@ -482,9 +480,18 @@
       lastTouchAt = Date.now();
       delete active[t.identifier];
       if (!a) continue;
+
+      // 菜单态的第一下轻点：放行给引擎（原生事件才能重新激活输入），不做合成、不拦截。
+      // 暂停键除外——那次点击要用来退出菜单。
+      if (!a.dragged && menuMode && !menuTapDone && !inPauseZone(a.x0, a.y0)) {
+        menuTapDone = true;
+        logEv('menu-firsttap', { x: Math.round(a.x0), y: Math.round(a.y0), role: a.role });
+        continue;
+      }
       if (a.role === 'stick') {
         hideStick();
         releaseAll();
+        if (menuMode && !a.dragged) { e.preventDefault(); tap(a.x0, a.y0); }
       }
       else if (a.role === 'look') {
         if (!a.dragged) {
@@ -493,13 +500,6 @@
         }
       } else {
         if (!a.dragged) {
-          // 菜单态第一下轻点：放行原生触摸。暂停菜单期间我们的点击都是合成的，
-          // 引擎收不到可信输入，退出后会像刚进关卡一样"要再点一下才解锁"。
-          if (menuMode && !menuTapDone) {
-            menuTapDone = true;
-            logEv('menu-firsttap', { x: Math.round(a.x0), y: Math.round(a.y0) });
-            return;
-          }
           e.preventDefault();
           if (inPauseZone(a.x0, a.y0)) {
             if (menuMode) { exitMenuMode(); tap(a.x0, a.y0); }

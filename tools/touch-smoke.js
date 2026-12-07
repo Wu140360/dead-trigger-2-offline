@@ -89,9 +89,22 @@ run('菜单态：点菜单按钮（曾因未声明变量崩 Unity）', () => {
   fire('touchstart', 700, 300); fire('touchend', 700, 300);
 });
 run('菜单态：再点一次', () => { fire('touchstart', 700, 300); fire('touchend', 700, 300); });
+run('菜单态：拖动应直接转视角（退出后无需再点）', () => {
+  const before = win.DT2Input.stats().look;
+  fire('touchstart', 700, 300); fire('touchmove', 760, 300); fire('touchend', 760, 300);
+  if (win.DT2Input.stats().look <= before) throw new Error('拖动未产生视角位移');
+});
 run('暂停键：再点（切回）', () => {
-  fire('touchstart', 60, 45); fire('touchend', 60, 45); flush(); tick();
-  if (win.DT2Input.stats().menu) throw new Error('未退出菜单态');
+  if (!win.DT2Input.stats().menu) throw new Error('进入该用例时已不在菜单态（前一步误退出）');
+  fire('touchstart', 60, 45);
+  const s1 = win.DT2Input.stats().menu;
+  fire('touchend', 60, 45);
+  const s2 = win.DT2Input.stats().menu;
+  flush();
+  const s3 = win.DT2Input.stats().menu;
+  tick();
+  const s4 = win.DT2Input.stats().menu;
+  if (s4) throw new Error('未退出菜单态 menu: ' + [s1, s2, s3, s4].join('→') + ' 事件: ' + JSON.stringify(win.DT2Input.stats().ev));
 });
 run('退出关卡', () => { win.DT2Input.onMissionChange(false); });
 run('对外接口', () => { win.DT2Input.stats(); win.DT2Input.sens(); win.DT2Input.setSens(1.5); });
