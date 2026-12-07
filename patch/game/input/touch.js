@@ -627,6 +627,10 @@
   setInterval(function () { checkResume('poll'); }, 250);
 
 
+  // 实验开关：?rearm 时在退出暂停后自动补一次"点击"，把鼠标视角重新接管回来。
+  // （实测：合成点击能解锁视角，只是需要有人点一下）
+  var REARM = /[?&]rearm\b/.test(location.search);
+
   function exitMenuMode(reason) {
     if (!menuMode) return;
     logEv('menu-exit', { reason: reason || 'tap' });
@@ -638,6 +642,16 @@
     // 否则下一批 movementX 携带的坐标和引擎缓存的位置对不上，头几帧视角会被吃掉。
     setHome();
     warp(HOME.x, HOME.y);
+    if (REARM) {
+      // 点在顶部中间的 HUD 空白处：不落在开火区，也不压到按钮
+      var s2 = windowSize(), x2 = Math.round(s2.w * 0.5), y2 = Math.round(s2.h * 0.05);
+      setTimeout(function () {
+        warp(x2, y2);
+        mouseButton(0, true, x2, y2);
+        setTimeout(function () { mouseButton(0, false, x2, y2); warp(HOME.x, HOME.y); }, 40);
+        logEv('rearm', { x: x2, y: y2 });
+      }, 120);
+    }
     console.log('[touch] 退出菜单态，恢复动作按钮');
   }
 
