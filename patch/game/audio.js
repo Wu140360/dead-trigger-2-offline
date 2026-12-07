@@ -26,7 +26,8 @@
     failed: 0,       // 内置解码也失败
     starts: 0,       // 音频源开始播放次数
     stops: 0,        // 音频源被显式停止次数
-    clickSounds: 0,  // 归因为"我们点击"产生的声音（已从 sfx/music 中剔除）
+    clickSounds: 0,  // 归因为点击/UI 音的声音（已从 sfx/music 中剔除）
+    uiSounds: 0,     // 按指纹识别出的 UI 音种类数
     sfx: 0,          // 短音效（buffer ≤6s 且不循环）开始次数
     music: 0,        // 长音频/循环（背景音乐）开始次数
   };
@@ -80,12 +81,34 @@
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
       var recent = [];                // 最近播放明细，排查用
       var clickUntil = 0;             // 我们刚发过点击的时间窗（窗内的音都算点击音）
+      var fpStats = new Map();        // 音频指纹 → {n: 播放次数, click: 被判为点击音的次数}
+
+      // 用已解码的 PCM 做轻量指纹：时长 + 声道 + 8 个采样点哈希。
+      // 同一个音效每次播放指纹都一样，据此可以认出"那个点击音"。
+      function fingerprint(b) {
+        try {
+          var d = Math.round(b.duration * 100);
+          var c0 = b.getChannelData(0);
+          if (!c0 || !c0.length) return 'x';
+          var step = Math.max(1, Math.floor(c0.length / 8)), h = 0;
+          for (var i = 0; i < 8; i++) h = (h * 31 + Math.round((c0[i * step] || 0) * 1000)) | 0;
+          return d + '_' + b.numberOfChannels + '_' + h;
+        } catch (e) { return 'x'; }
+      }
       if (st) ABSN.prototype.start = function () {
         stat.starts++;
         try {
           var b = this.buffer, now = (window.performance || Date).now();
           // 我们刚合成过点击 → 这段时间内起播的声音归属于点击，不计入 sfx/music
-          if (now < clickUntil) { stat.clickSounds++; return st.apply(this, arguments); }
+          var fp = b ? fingerprint(b) : '';
+          var rec = fpStats.get(fp);
+          if (!rec) { rec = { n: 0, click: 0 }; fpStats.set(fp, rec); }
+          rec.n++;
+          var inWindow = now < clickUntil;
+          if (inWindow) rec.click++;
+          // 1) 已被认定为 UI 音（点击音）→ 无论何时播放都排除
+          var isUi = rec.click >= 2 && rec.click / rec.n > 0.5 && b && b.duration < 2;
+          if (inWindow || isUi) { stat.clickSounds++; return st.apply(this, arguments); }
           if (b && b.duration) {
             var prev = seen.get(b);
             // 同一个 buffer 在它的时长附近再次开始 = 循环/环境音（Unity 的循环常是"播完再 start"）
