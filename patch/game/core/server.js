@@ -615,7 +615,13 @@
         changed.push(baseId(it.ItemID));
       }
     });
-    if (changed.length) console.log('[server] boosters expired: ' + changed.join(', '));
+    if (changed.length) {
+      console.log('[server] boosters expired: ' + changed.join(', '));
+      try {
+        fetch('/api/touch-log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tag: 'sweep', data: { moved: changed } }) }).catch(function () {});
+      } catch (e) {}
+    }
     return changed;
   }
   function findItem(u, name) { return storageItems(u).filter(function (it) { return it.ItemID === name; })[0]; }
