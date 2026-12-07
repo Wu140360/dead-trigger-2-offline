@@ -502,7 +502,9 @@
 
   function enterMenuMode(reason) {
     if (menuMode) return;
-    logEv('menu-enter', { reason: reason || 'tap' });
+    var st = {};
+    try { st = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats() : {}; } catch (e) {}
+    logEv('menu-enter', { reason: reason || 'tap', sfx: st.sfx, music: st.music, clicks: st.clickSounds });
     enterSfx = sfxCount(); enterDebt = sfxDebt();
     enterMusic = (window.DT2Audio && window.DT2Audio.stats) ? window.DT2Audio.stats().music : 0;
     menuMode = true;
@@ -541,11 +543,17 @@
   // 250ms 轮询核对：扣掉点击产生的音效后仍有净增，说明游戏又在出声 = 已退出暂停
   function checkResume(via) {
     if (!menuMode || !inMission) return;
+    try { checkResumeInner(via); } catch (e) { console.warn('[touch] checkResume: ' + e.message); }
+  }
+
+  function checkResumeInner(via) {
     // 点击音已在 audio.js 里按指纹剔除，这里的 sfx/music 增量都来自游戏本身
     var dSfx = sfxCount() - enterSfx;
     var dMusic = (window.DT2Audio && window.DT2Audio.stats ? window.DT2Audio.stats().music : 0) - enterMusic;
-    if (dSfx >= 1 || dMusic >= 1) {
-      logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: via });
+    if (dSfx >= 2 || dMusic >= 1) {
+      var det = [];
+      try { det = (window.DT2Audio && window.DT2Audio.recent) ? window.DT2Audio.recent().slice(-3) : []; } catch (e) {}
+      logEv('resume-by-sfx', { dSfx: dSfx, dMusic: dMusic, via: via, src: det });
       exitMenuMode('sfx-resume');
     }
   }

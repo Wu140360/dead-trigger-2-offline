@@ -32,6 +32,7 @@
     music: 0,        // 长音频/循环（背景音乐）开始次数
   };
 
+  var recent = [];         // 最近播放明细（模块级，供 DT2Audio.recent() 读取）
   var nativeAac = null;    // null=未知 / true=可用 / false=不可用
   var decoder = null;      // faad2 实例
   var queue = Promise.resolve();
@@ -79,7 +80,6 @@
       if (!ABSN || !ABSN.prototype || ABSN.prototype.__dt2Count) return;
       var st = ABSN.prototype.start, sp = ABSN.prototype.stop;
       var seen = new WeakMap();       // buffer → 上次开始播放的时间
-      var recent = [];                // 最近播放明细，排查用
       var clickUntil = 0;             // 已停用（时间窗识别关闭）
       // 实测得到的按钮点击音指纹（服务端按点击时间对齐统计出来的，
       // 35 次播放 35 次都落在点击后 ~70ms）。时长区间放宽，避免不同解码器浮点差异。
@@ -365,13 +365,14 @@
     stats: function () {
       return { calls: stat.calls, nativeFail: stat.nativeFail, decoded: stat.decoded,
                cacheHits: stat.cacheHits, failed: stat.failed,
-               starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music };
+               starts: stat.starts, stops: stat.stops, sfx: stat.sfx, music: stat.music,
+               clickSounds: stat.clickSounds };
     },
     resume: function () { resume('manual'); },
     beep: beep,
     // 每个音源开始播放时回调（暂停检测用，事件驱动，无需轮询）
     onSourceStart: function (fn) { if (typeof fn === 'function') startHooks.push(fn); },
-    recent: function () { return recent.slice(); },
+    recent: function () { try { return recent.slice(); } catch (e) { return []; } },
     // 我们发起了点击：接下来 ms 内起播的声音都算点击音
     markClick: function () { /* 时间窗识别已关闭 */ },
   };
