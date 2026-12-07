@@ -208,6 +208,7 @@
     if (changed) { u.product._UserGeneralData = JSON.stringify(gd); save(); }
   }
   function fullProfile(u, changes) {
+    sweepBoosters(u);                       // 每次下发档案前先清一遍过期助剂
     var p = JSON.parse(JSON.stringify(u.user));
     var d = p.Data = p.Data || {};
     ensureGuiFlags(u);
@@ -994,6 +995,8 @@
       }
     }
   }
+  window.__dt2SweepBoosters = sweepBoosters;   // 供 tools/booster-test.js 离线验证
+
   H.missionEnd = function (r) {
     var u = needSession(r), report = parseJson(r.param2, {}), changes = [];
     inMission = false;
