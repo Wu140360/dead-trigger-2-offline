@@ -27,7 +27,16 @@
   var current = null;
 
   // ---------------------------------------------------------------- 战斗状态
-  var inMission = false, lastPoll = 0, POLL_MS = 1500;
+  var inMission = false, lastPoll = 0, POLL_MS = 800;
+
+  // net.js 在 missionStart/missionEnd 时立刻广播，这里直接切状态（轮询只做兜底校正）
+  function onMissionEvent(e) {
+    var v = !!(e && e.detail && e.detail.in);
+    if (v === inMission) return;
+    inMission = v;
+    syncVisibility();
+    if (window.DT2Input && window.DT2Input.onMissionChange) window.DT2Input.onMissionChange(inMission);
+  }
 
   function pollState() {
     var now = Date.now();
@@ -74,6 +83,11 @@
     '#dt2-panel button.opt:hover{background:rgba(214,178,92,.22)}',
     '#dt2-panel button.opt.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
     '#dt2-panel .note{color:#8b949b;font-size:11px;margin:-6px 0 10px}',
+    '#dt2-panel .range-row{align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:10px}',
+    '#dt2-panel .range-row input[type=range]{flex:1;min-width:0;height:22px;touch-action:none;accent-color:#c8a24a}',
+    '#dt2-panel .range-row input[type=number]{width:58px;padding:3px 4px;border-radius:3px;',
+    'border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#e6e6e6;font:12px inherit}',
+    '#dt2-panel .range-row .unit{color:#8b949b;font-size:11px}',
     '#dt2-toast{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:60;',
     'padding:10px 20px;border-radius:3px;background:rgba(0,0,0,.8);color:#f2e2b8;border:1px solid rgba(224,191,112,.5);',
     'font:14px/1.2 "Microsoft YaHei",sans-serif;opacity:0;transition:opacity .2s;pointer-events:none}',
@@ -130,6 +144,17 @@
         '" data-toggle="1">' + (it.title ? (on ? '开' : '关') : it.text) + '</button></div>' +
         (it.note ? '<div class="note">' + it.note + '</div>' : '');
     }
+    if (it.type === 'range') {
+      var v = it.value();
+      var unit = it.unit || '';
+      return head +
+        '<div class="row range-row">' +
+          '<input type="range" data-range="' + it.id + '" min="' + it.min + '" max="' + it.max +
+          '" step="' + (it.step || 0.05) + '" value="' + v + '">' +
+          '<input type="number" data-num="' + it.id + '" min="' + it.min + '" max="' + it.max +
+          '" step="' + (it.step || 0.05) + '" value="' + v + '"><span class="unit">' + unit + '</span>' +
+        '</div>' + (it.note ? '<div class="note">' + it.note + '</div>' : '');
+    }
     if (it.type === 'button') {
       return '<div class="row" style="margin-top:2px"><button class="opt" data-item="' + it.id + '" data-action="1">' +
         (it.text || it.title) + '</button></div>' + (it.note ? '<div class="note">' + it.note + '</div>' : '');
@@ -147,6 +172,20 @@
   }
 
   function s_bindItems() {
+    panel.querySelectorAll('[data-range]').forEach(function (slider) {
+      var it = findItem(slider.dataset.range);
+      if (!it) return;
+      var num = panel.querySelector('[data-num="' + it.id + '"]');
+      function apply(v) {
+        v = Math.min(it.max, Math.max(it.min, parseFloat(v)));
+        if (!isFinite(v)) return;
+        if (it.onInput) it.onInput(v);
+        if (num) num.value = v;
+        slider.value = v;
+      }
+      slider.oninput = function () { apply(slider.value); };
+      if (num) num.onchange = function () { apply(num.value); };
+    });
     panel.querySelectorAll('[data-item]').forEach(function (btn) {
       btn.onclick = function (e) {
         e.stopPropagation();
@@ -288,6 +327,7 @@
       positionPanel();
     });
 
+    document.addEventListener('dt2:mission', onMissionEvent);
     pollState();
     setInterval(pollState, POLL_MS);
     syncVisibility();

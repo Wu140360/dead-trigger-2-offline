@@ -204,6 +204,14 @@
           fetch('/api/debug/log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ cmd: cmd, status: res.status, len: (res.body || '').length }) }).catch(function () {});
         }
+        // 关卡开始/结束立刻就告诉页面，别等 /api/game/state 的下一次轮询
+        // （轮询 1.5s 一次，刚好是"进关卡后一会儿才能操作"的那种延迟）
+        var cmd = payload.json && payload.json.cmd;
+        if (cmd === 'missionStart' || cmd === 'missionEnd') {
+          try {
+            document.dispatchEvent(new CustomEvent('dt2:mission', { detail: { in: cmd === 'missionStart' } }));
+          } catch (e) {}
+        }
         return { status: res.status || 200, body: res.body == null ? '' : res.body,
           headers: { 'Content-Type': 'application/json' } };
       }).catch(function (e) {
