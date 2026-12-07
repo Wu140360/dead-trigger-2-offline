@@ -321,10 +321,18 @@
     } catch (e) {}
   }
 
+  var lastPing = 0;
+
   function resume(reason) {
+    var now = Date.now();
     allContexts().forEach(function (c) {
       if (!c || !c.resume) return;
-      if (c.state === 'running') { silentPing(c); return; }
+      // 已经在跑就不用每次都 ping：只在刚恢复上下文、或距上次 >3 秒时补一次
+      if (c.state === 'running') {
+        if (now - lastPing > 3000) { silentPing(c); lastPing = now; }
+        return;
+      }
+      lastPing = now;
       c.resume().then(function () {
         silentPing(c);
         if (/diag/.test(location.search)) console.log('[audio] resumed by ' + reason);
