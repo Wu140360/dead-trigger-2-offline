@@ -23,6 +23,7 @@
     ui().section({
       id: 'input',
       title: '操作',
+      order: 2,
       items: [
         { id: 'mode', type: 'segmented', title: '操控方式', options: INPUT, sec: '输入',
           value: function () { return localStorage.getItem('dt2_input') || 'auto'; },

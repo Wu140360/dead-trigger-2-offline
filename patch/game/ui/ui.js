@@ -92,19 +92,29 @@
     // 分组标题：左侧短金条
     '#dt2-panel .sec{margin:16px 0 2px;padding:0 16px;font-size:11.5px;letter-spacing:2px;color:#d8b45a;',
     'display:flex;align-items:center;gap:8px}',
-    '#dt2-panel .sec::after{content:"";flex:1;height:1px;background:rgba(216,180,90,.12)}',
+    '#dt2-panel .sec::after{content:"";flex:1;height:1px;background:rgba(216,180,90,.12);order:1}',
+    '#dt2-panel .sec .acts{order:2;display:flex;gap:6px}',
+    '#dt2-panel .sec .acts button{height:26px;padding:0 10px;border-radius:3px;cursor:pointer;',
+    'border:1px solid rgba(216,180,90,.34);background:rgba(216,180,90,.07);color:#dcc59a;',
+    'font:12.5px inherit;letter-spacing:0}',
+    '#dt2-panel .sec .acts button:active{background:rgba(216,180,90,.22)}',
 
     // 单项：左标签 / 右控件
-    '#dt2-panel .it{display:flex;align-items:center;justify-content:space-between;gap:12px;',
-    'min-height:48px;padding:6px 16px;border-bottom:1px solid rgba(255,255,255,.05)}',
-    '#dt2-panel .it .lb{font-size:15px;color:#e4e0d6}',
+    '#dt2-panel .blk{border-bottom:1px solid rgba(255,255,255,.05)}',
+    '#dt2-panel .it{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;',
+    'min-height:48px;padding:8px 16px}',
+    '#dt2-panel .it.stack{flex-direction:column;align-items:stretch;gap:8px}',
+    '#dt2-panel .it .lb{flex:0 1 auto;min-width:0;font-size:15px;color:#e4e0d6;white-space:nowrap}',
     '#dt2-panel .it .lb small{display:block;font-size:12px;color:#7f878d;letter-spacing:.2px;margin-top:1px}',
 
     // 分段控件：紧凑轨道
-    '#dt2-panel .seg{display:inline-flex;padding:2px;border-radius:3px;background:rgba(0,0,0,.4);',
+    '#dt2-panel .seg{display:inline-flex;flex:0 1 auto;padding:2px;border-radius:3px;background:rgba(0,0,0,.4);',
     'border:1px solid rgba(255,255,255,.09)}',
-    '#dt2-panel .seg button{min-width:54px;height:32px;padding:0 12px;border:0;border-radius:2px;background:none;',
-    'color:#b9b4a6;font:14px inherit;cursor:pointer;transition:background .15s,color .15s}',
+    '#dt2-panel .it.stack .seg{display:flex;width:100%}',
+    '#dt2-panel .seg button{flex:1 1 auto;min-width:0;height:32px;padding:0 12px;border:0;border-radius:2px;',
+    'background:none;color:#b9b4a6;font:14px inherit;white-space:nowrap;cursor:pointer;',
+    'transition:background .15s,color .15s}',
+    '#dt2-panel .it.stack .seg button{font-size:13.5px;padding:0 6px}',
     '#dt2-panel .seg button.on{background:#d8b45a;color:#171307;font-weight:600}',
 
     // 开关
@@ -136,6 +146,7 @@
     'background:rgba(216,180,90,.07);color:#c9bfa4;font-size:13px;line-height:1.5}',
     '#dt2-panel .stat b{color:#f0d79a;font-size:18px;font-variant-numeric:tabular-nums;margin:0 2px}',
     '#dt2-panel .note{color:#7f878d;font-size:12.5px;margin:8px 16px 0;white-space:pre-line;line-height:1.6}',
+    '#dt2-panel .hint{color:#757d83;font-size:12.5px;line-height:1.55;padding:0 16px 10px;margin-top:-4px}',
 
     '#dt2-toast{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:60;padding:11px 22px;',
     'border-radius:3px;background:rgba(10,11,12,.92);color:#f2e2b8;border:1px solid rgba(216,180,90,.45);',
@@ -158,7 +169,13 @@
     }).join('');
     var panes = sections.map(function (s) {
       var body = s.items.map(function (it) {
-        var sec = it.sec ? '<div class="sec">' + it.sec + '</div>' : '';
+        var sec = '';
+        if (it.sec) {
+          var acts = (it.secActions || []).map(function (b, i) {
+            return '<button data-sec-act="' + it.id + ':' + i + '">' + b.text + '</button>';
+          }).join('');
+          sec = '<div class="sec">' + it.sec + (acts ? '<div class="acts">' + acts + '</div>' : '') + '</div>';
+        }
         return sec + renderItem(it);
       }).join('');
       return '<div data-pane="' + s.id + '"' + (s.id === current ? '' : ' style="display:none"') + '>' + body + '</div>';
@@ -183,34 +200,6 @@
       var txt = typeof it.text === 'function' ? it.text() : (it.text || it.title);
       return '<div class="note"' + (it.domId ? ' id="' + it.domId + '"' : '') + '>' + txt + '</div>';
     }
-    if (it.type === 'segmented') {
-      var cur = it.value();
-      var btns = it.options.map(function (o) {
-        return '<button class="' + (String(o[0]) === String(cur) ? 'on' : '') + '" data-item="' + it.id +
-          '" data-value="' + o[0] + '">' + o[1] + '</button>';
-      }).join('');
-      return '<div class="it"><div class="lb">' + (it.title || '') +
-        (it.sub ? '<small>' + it.sub + '</small>' : '') + '</div><div class="seg">' + btns + '</div></div>' +
-        (it.note ? '<div class="note">' + it.note + '</div>' : '');
-    }
-    if (it.type === 'toggle') {
-      var on = !!it.value();
-      return '<div class="it"><div class="lb">' + (it.title || it.text || '') +
-        (it.sub ? '<small>' + it.sub + '</small>' : '') + '</div>' +
-        '<button class="sw' + (on ? ' on' : '') + '" data-item="' + it.id + '" data-toggle="1" aria-label="' +
-        (it.title || '') + '"><i></i></button></div>' +
-        (it.note ? '<div class="note">' + it.note + '</div>' : '');
-    }
-    if (it.type === 'range') {
-      var v = it.value(), unit = it.unit || '';
-      return '<div class="rg">' +
-        '<div class="top"><div class="lb">' + (it.title || '') + '</div>' +
-        '<div class="val"><input type="number" data-num="' + it.id + '" min="' + it.min + '" max="' + it.max +
-        '" step="' + (it.step || 0.05) + '" value="' + v + '"><span class="unit">' + unit + '</span></div></div>' +
-        '<input type="range" data-range="' + it.id + '" min="' + it.min + '" max="' + it.max +
-        '" step="' + (it.step || 0.05) + '" value="' + v + '">' +
-        '</div>' + (it.note ? '<div class="note">' + it.note + '</div>' : '');
-    }
     if (it.type === 'stat') {
       var st = typeof it.text === 'function' ? it.text() : (it.text || '');
       return '<div class="stat"' + (it.domId ? ' id="' + it.domId + '"' : '') + '>' + st + '</div>';
@@ -219,11 +208,41 @@
       var acts = (it.items || []).map(function (b, i) {
         return '<button class="btn" data-act="' + it.id + ':' + i + '">' + b.text + '</button>';
       }).join('');
-      return '<div class="btns">' + acts + '</div>' + (it.note ? '<div class="note">' + it.note + '</div>' : '');
+      return '<div class="blk"><div class="btns">' + acts + '</div>' +
+        (it.note ? '<div class="hint">' + it.note + '</div>' : '') + '</div>';
+    }
+
+    var lbl = '<div class="lb">' + (it.title || it.text || '') + '</div>';
+    var hint = it.note ? '<div class="hint">' + it.note + '</div>' : '';
+
+    if (it.type === 'segmented') {
+      var cur = it.value();
+      var btns = it.options.map(function (o) {
+        return '<button class="' + (String(o[0]) === String(cur) ? 'on' : '') + '" data-item="' + it.id +
+          '" data-value="' + o[0] + '">' + o[1] + '</button>';
+      }).join('');
+      var stack = it.options.length >= 4 ? ' stack' : '';
+      return '<div class="blk"><div class="it' + stack + '">' + lbl + '<div class="seg">' + btns + '</div></div>' +
+        hint + '</div>';
+    }
+    if (it.type === 'toggle') {
+      var on = !!it.value();
+      return '<div class="blk"><div class="it">' + lbl +
+        '<button class="sw' + (on ? ' on' : '') + '" data-item="' + it.id + '" data-toggle="1" aria-label="' +
+        (it.title || '') + '"><i></i></button></div>' + hint + '</div>';
+    }
+    if (it.type === 'range') {
+      var v = it.value(), unit = it.unit || '';
+      return '<div class="blk"><div class="rg">' +
+        '<div class="top">' + lbl + '<div class="val"><input type="number" data-num="' + it.id +
+        '" min="' + it.min + '" max="' + it.max + '" step="' + (it.step || 0.05) + '" value="' + v +
+        '"><span class="unit">' + unit + '</span></div></div>' +
+        '<input type="range" data-range="' + it.id + '" min="' + it.min + '" max="' + it.max +
+        '" step="' + (it.step || 0.05) + '" value="' + v + '"></div>' + hint + '</div>';
     }
     if (it.type === 'button') {
-      return '<div class="btns"><button class="btn" data-item="' + it.id + '" data-action="1">' +
-        (it.text || it.title) + '</button></div>' + (it.note ? '<div class="note">' + it.note + '</div>' : '');
+      return '<div class="blk"><div class="btns"><button class="btn" data-item="' + it.id +
+        '" data-action="1">' + (it.text || it.title) + '</button></div>' + hint + '</div>';
     }
     return '';
   }
@@ -258,6 +277,16 @@
         var parts = String(btn.dataset.act).split(':');
         var it = findItem(parts[0]);
         var act = it && (it.items || [])[parseInt(parts[1], 10)];
+        if (act && act.onClick) act.onClick();
+        if (it && it.refresh !== false) { var keep = panel.scrollTop; render(); panel.scrollTop = keep; }
+      };
+    });
+    panel.querySelectorAll('[data-sec-act]').forEach(function (btn) {
+      btn.onclick = function (e) {
+        e.stopPropagation();
+        var parts = String(btn.dataset.secAct).split(':');
+        var it = findItem(parts[0]);
+        var act = it && (it.secActions || [])[parseInt(parts[1], 10)];
         if (act && act.onClick) act.onClick();
         if (it && it.refresh !== false) { var keep = panel.scrollTop; render(); panel.scrollTop = keep; }
       };
@@ -417,6 +446,7 @@
       }
       byId[s.id] = s;
       sections.push(s);
+      sections.sort(function (a, b) { return (a.order || 99) - (b.order || 99); });
       if (!current) current = s.id;
       if (panel) render();
       return s;

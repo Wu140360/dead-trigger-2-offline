@@ -96,19 +96,20 @@
     window.DT2UI.section({
       id: 'arena',
       title: '竞技场',
+      order: 3,
       items: [
         { id: 'best', type: 'stat', sec: '我的最佳', text: bestText, refresh: false },
-        { id: 'tools', type: 'actions', refresh: false, items: [
-          { text: '我的', onClick: function () {
-              var el = document.getElementById('dt2-arena-me');
-              if (!el) { window.DT2UI.toast('还没有你的成绩'); return; }
-              el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-              if (el.animate) el.animate(
-                [{ background: 'rgba(216,180,90,.42)' }, { background: 'rgba(216,180,90,.09)' }], { duration: 650 });
-            } },
-          { text: '刷新', onClick: function () { load(true); window.DT2UI.toast('已刷新'); } },
-        ] },
-        { id: 'board', type: 'note', text: html, refresh: false, sec: '排行榜' },
+        { id: 'board', type: 'note', text: html, refresh: false, sec: '排行榜',
+          secActions: [
+            { text: '我的', onClick: function () {
+                var el = document.getElementById('dt2-arena-me');
+                if (!el) { window.DT2UI.toast('还没有你的成绩'); return; }
+                el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                if (el.animate) el.animate(
+                  [{ background: 'rgba(216,180,90,.42)' }, { background: 'rgba(216,180,90,.09)' }], { duration: 650 });
+              } },
+            { text: '刷新', onClick: function () { load(true); window.DT2UI.toast('已刷新'); } },
+          ] },
       ],
     });
   }

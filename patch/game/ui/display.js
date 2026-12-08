@@ -141,6 +141,7 @@
     window.DT2UI.section({
       id: 'video',
       title: '画面',
+      order: 1,
       items: [
         { id: 'quality', type: 'segmented', title: '画质', options: QUALITY, sec: '画面',
           value: function () { return cfg.q; },
