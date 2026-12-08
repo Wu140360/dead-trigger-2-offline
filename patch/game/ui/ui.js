@@ -60,43 +60,86 @@
 
   // ---------------------------------------------------------------- 样式
   var CSS = [
-    '#dt2-fab{position:fixed;z-index:42;width:44px;height:44px;border-radius:50%;',
-    'background:radial-gradient(circle at 35% 30%,rgba(70,76,82,.96),rgba(16,18,20,.96));',
-    'border:1px solid rgba(214,178,92,.55);color:#e8d9ae;font:20px/42px "Microsoft YaHei",sans-serif;',
-    'text-align:center;cursor:grab;user-select:none;touch-action:none;box-shadow:0 4px 16px rgba(0,0,0,.5);',
-    'opacity:.72;transition:opacity .15s}',
+    // ── 悬浮球：黄铜圈 + 内凹，按住有反馈
+    '#dt2-fab{position:fixed;z-index:42;width:46px;height:46px;border-radius:50%;',
+    'background:radial-gradient(circle at 34% 28%,#3a3527,#12130f 72%);',
+    'border:1px solid rgba(216,180,90,.55);color:#e8cf92;font:19px/44px "Microsoft YaHei",sans-serif;',
+    'text-align:center;cursor:grab;user-select:none;touch-action:none;',
+    'box-shadow:0 4px 16px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);',
+    'opacity:.8;transition:opacity .15s,transform .15s}',
     '#dt2-fab:hover{opacity:1}',
+    '#dt2-fab:active{transform:scale(.94)}',
     '#dt2-fab.dragging{cursor:grabbing;opacity:1}',
-    // 面板：触屏优先，字号整体放大、留白收紧
-    '#dt2-panel{position:fixed;z-index:41;width:min(360px,34vw);min-width:300px;max-height:84vh;overflow-y:auto;',
-    'padding:14px 16px 18px;display:none;scrollbar-width:thin;',
-    'background:linear-gradient(180deg,rgba(18,20,22,.975),rgba(8,9,10,.975));',
-    'border:1px solid rgba(214,178,92,.45);border-radius:6px;color:#e8eaec;',
-    'font:15px/1.55 "Microsoft YaHei",sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.6)}',
-    '#dt2-panel .tabs{display:flex;gap:8px;margin:0 0 12px}',
-    '#dt2-panel .tabs button{flex:1;padding:10px 0;border-radius:4px;border:1px solid rgba(255,255,255,.20);',
-    'background:rgba(255,255,255,.05);color:#d6cfbd;font:15px inherit;cursor:pointer}',
-    '#dt2-panel .tabs button.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
-    '#dt2-panel h4{margin:14px 0 8px;padding-bottom:6px;font-size:15px;font-weight:600;color:#d6b25c;',
-    'letter-spacing:1px;border-bottom:1px solid rgba(214,178,92,.18)}',
-    '#dt2-panel h4:first-of-type{margin-top:0}',
-    '#dt2-panel .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}',
-    '#dt2-panel button.opt{flex:1 0 auto;min-width:64px;padding:9px 10px;border-radius:4px;cursor:pointer;',
-    'border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);color:#e2e2e2;font:14px/1.25 inherit}',
-    '#dt2-panel button.opt:hover{background:rgba(214,178,92,.22)}',
-    '#dt2-panel button.opt.on{background:#c8a24a;border-color:#e0bf70;color:#1a1408;font-weight:600}',
-    '#dt2-panel .note{color:#9aa3ab;font-size:13.5px;margin:0 0 10px;white-space:pre-line;line-height:1.6}',
-    '#dt2-panel .range-row{align-items:center;gap:10px;flex-wrap:nowrap;margin-bottom:12px}',
-    '#dt2-panel .range-row input[type=range]{flex:1;min-width:0;height:26px;touch-action:none;accent-color:#c8a24a}',
-    '#dt2-panel .range-row input[type=number]{width:64px;padding:6px;border-radius:4px;',
-    'border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#e6e6e6;font:14px inherit}',
-    '#dt2-panel .range-row .unit{color:#9aa3ab;font-size:13px;min-width:14px}',
-    '#dt2-panel button.act{width:100%;padding:10px 0;margin:2px 0 12px;border-radius:4px;cursor:pointer;',
-    'border:1px solid rgba(214,178,92,.5);background:rgba(214,178,92,.14);color:#e8d9ae;font:14px inherit}',
-    '#dt2-panel button.act:hover{background:rgba(214,178,92,.26)}',
+
+    // ── 面板：炭黑 + 黄铜，仪表盘密度
+    '#dt2-panel{position:fixed;z-index:41;width:min(360px,40vw);min-width:320px;max-height:86vh;overflow-y:auto;',
+    'padding:0 0 16px;display:none;',
+    'background:linear-gradient(180deg,#15181a 0%,#0e1011 100%);',
+    'border:1px solid rgba(216,180,90,.35);border-radius:3px;color:#e9e6df;',
+    'font:15px/1.5 "Microsoft YaHei",system-ui,sans-serif;',
+    'box-shadow:0 12px 40px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.05)}',
+    '#dt2-panel::-webkit-scrollbar{width:6px}',
+    '#dt2-panel::-webkit-scrollbar-thumb{background:rgba(216,180,90,.3);border-radius:3px}',
+
+    // 头部
+    '#dt2-panel .hd{position:relative;display:flex;align-items:center;height:52px;padding:0 44px 0 16px;',
+    'border-bottom:1px solid rgba(216,180,90,.18)}',
+    '#dt2-panel .hd b{font-size:17px;font-weight:600;letter-spacing:3px;color:#efe7d2}',
+    '#dt2-panel .hd b::before{content:"";display:inline-block;width:3px;height:15px;margin-right:9px;',
+    'vertical-align:-2px;background:#d8b45a}',
+    '#dt2-panel .hd .x{position:absolute;right:8px;top:10px;width:32px;height:32px;border:0;background:none;',
+    'color:#98a0a6;font-size:22px;line-height:1;cursor:pointer}',
+    '#dt2-panel .hd .x:active{color:#d8b45a}',
+
+    // 页签：底部滑槽 + 金色下划线
+    '#dt2-panel .tabs{display:flex;padding:0 8px;border-bottom:1px solid rgba(255,255,255,.07);position:sticky;top:0;',
+    'background:#15181a;z-index:2}',
+    '#dt2-panel .tabs button{flex:1;padding:12px 0 11px;border:0;border-bottom:2px solid transparent;',
+    'background:none;color:#98a0a6;font:15px inherit;cursor:pointer;transition:color .15s,border-color .15s}',
+    '#dt2-panel .tabs button.on{color:#f0d79a;border-bottom-color:#d8b45a;font-weight:600}',
+
+    // 分组标题
+    '#dt2-panel h4{margin:22px 16px 10px;font-size:12px;font-weight:600;color:#d8b45a;',
+    'letter-spacing:2px;text-transform:none}',
+    '#dt2-panel h4::after{content:"";display:block;height:1px;margin-top:8px;background:rgba(216,180,90,.14)}',
+    '#dt2-panel [data-pane] > h4:first-child{margin-top:16px}',
+
+    '#dt2-panel .row{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px;margin-bottom:12px}',
+    '#dt2-panel button.opt{flex:1 0 auto;min-height:42px;min-width:64px;padding:10px 12px;border-radius:3px;',
+    'cursor:pointer;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.035);',
+    'color:#dcd8cd;font:15px/1.2 inherit;transition:background .15s,border-color .15s,color .15s}',
+    '#dt2-panel button.opt:active{background:rgba(216,180,90,.22)}',
+    '#dt2-panel button.opt.on{background:#d8b45a;border-color:#efd694;color:#161207;font-weight:600}',
+
+    // 开关：药丸
+    '#dt2-panel button.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:1}',
+    '#dt2-panel button.sw i{position:relative;flex:0 0 auto;width:42px;height:24px;border-radius:12px;',
+    'background:rgba(255,255,255,.12);transition:background .18s}',
+    '#dt2-panel button.sw i::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;',
+    'border-radius:50%;background:#8a8f93;transition:transform .18s,background .18s}',
+    '#dt2-panel button.sw.on i{background:rgba(216,180,90,.85)}',
+    '#dt2-panel button.sw.on i::after{transform:translateX(18px);background:#1a1608}',
+
+    '#dt2-panel .note{color:#98a0a6;font-size:13px;margin:0 16px 12px;white-space:pre-line;line-height:1.6}',
+
+    // 滑块
+    '#dt2-panel .range-row{align-items:center;gap:10px;flex-wrap:nowrap;margin-bottom:14px}',
+    '#dt2-panel .range-row input[type=range]{flex:1;min-width:0;height:26px;touch-action:none;accent-color:#d8b45a}',
+    '#dt2-panel .range-row input[type=number]{width:62px;padding:7px 6px;border-radius:3px;text-align:right;',
+    'font-variant-numeric:tabular-nums;border:1px solid rgba(255,255,255,.16);',
+    'background:rgba(0,0,0,.3);color:#efe7d2;font:14px inherit}',
+    '#dt2-panel .range-row .unit{color:#98a0a6;font-size:13px;min-width:12px}',
+
+    // 底部主操作
+    '#dt2-panel button.act{width:calc(100% - 32px);margin:4px 16px 0;min-height:44px;border-radius:3px;',
+    'cursor:pointer;border:1px solid rgba(216,180,90,.45);background:rgba(216,180,90,.10);',
+    'color:#f0d79a;font:15px inherit;letter-spacing:1px}',
+    '#dt2-panel button.act:active{background:rgba(216,180,90,.24)}',
+
     '#dt2-toast{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:60;',
-    'padding:10px 20px;border-radius:3px;background:rgba(0,0,0,.8);color:#f2e2b8;border:1px solid rgba(224,191,112,.5);',
-    'font:14px/1.2 "Microsoft YaHei",sans-serif;opacity:0;transition:opacity .2s;pointer-events:none}',
+    'padding:11px 22px;border-radius:3px;background:rgba(10,11,12,.92);color:#f2e2b8;',
+    'border:1px solid rgba(216,180,90,.45);font:15px/1.2 "Microsoft YaHei",sans-serif;',
+    'opacity:0;transition:opacity .18s;pointer-events:none}',
   ].join('');
 
   var style, fab, panel, toast, toastTimer = null, cfg = { x: null, y: null };
@@ -117,7 +160,9 @@
       var body = s.items.map(function (it) { return renderItem(it); }).join('');
       return '<div data-pane="' + s.id + '"' + (s.id === current ? '' : ' style="display:none"') + '>' + body + '</div>';
     }).join('');
-    panel.innerHTML = '<div class="tabs">' + tabs + '</div>' + panes;
+    panel.innerHTML = '<div class="hd"><b>设定</b><button class="x" aria-label="关闭">×</button></div>' +
+      '<div class="tabs">' + tabs + '</div>' + panes;
+    panel.querySelector('.hd .x').onclick = function () { closePanel(); };
 
     panel.querySelectorAll('.tabs button').forEach(function (b) {
       b.onclick = function (e) {
@@ -146,8 +191,8 @@
     }
     if (it.type === 'toggle') {
       var on = !!it.value();
-      return head + '<div class="row"><button class="opt' + (on ? ' on' : '') + '" data-item="' + it.id +
-        '" data-toggle="1">' + (it.title ? (on ? '开' : '关') : it.text) + '</button></div>' +
+      return head + '<div class="row"><button class="opt sw' + (on ? ' on' : '') + '" data-item="' + it.id +
+        '" data-toggle="1"><span>' + (it.text || it.title || '') + '</span><i></i></button></div>' +
         (it.note ? '<div class="note">' + it.note + '</div>' : '');
     }
     if (it.type === 'range') {
