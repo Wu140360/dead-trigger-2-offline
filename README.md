@@ -13,6 +13,8 @@
 | 触屏模拟层 | `input/touch.js` + `input/controls.js` | 引擎层不支持触摸（见下），在页面层把触摸翻译成 WASD / movementX / 鼠标点击；按游戏 `PlayerControlsTouch` 的左右区模型组织 |
 | 画面设置 | `ui/display.js` + `ui/quality.js` + `ui/ui.js` | 分辨率、帧率上限、画质 4 档、抗锯齿、全屏 |
 | 安卓音频 | `audio/audio.js` `audio/mp4aac.js` `audio/aac-decoder.js` | 音频是 MP4 里的 AAC，安卓 WebView 没有解码器；用内置 faad2 接管 `decodeAudioData` |
+| 竞技场成绩 | `ui/arena.js` + 服务端 | 记录每局死亡竞技场成绩，排行榜取每人最好一局（悬浮球 → 竞技场） |
+| 助剂到期 | 服务端 `runtime` | 助剂记录到期后自动收回，避免加成长期生效 |
 | 声音检测 | `audio/audiodetect.js` | 观测 WebAudio 的播放（分类/指纹/计数），供暂停判定使用，与解码解耦 |
 | 服务器桥接 | `core/config.js` `core/gate.js` `core/net.js` `core/server.js` | 登录令牌、云端请求转到 `POST /api/route`、云命令本地实现 |
 
@@ -44,6 +46,7 @@ patch/game/
 
   ui/                  界面与画质
     ui.js              悬浮球面板 + 关卡状态事件
+    arena.js           「竞技场」页签：我的最佳 + 排行榜
     display.js         分辨率/帧率「画面」设置页
     quality.js         画质档位
 
@@ -127,6 +130,7 @@ DT2UI.section({
 | `?audiodiag` | 音频面板：上下文状态、解码统计、测试音 |
 | `?touchnative` | 完全不合成输入，用来验证引擎本身认不认触摸 |
 | `?rearm` | 退出暂停后自动补一次点击（实验，尝试免去手动点一下） |
+| `/admin` → 竞技场成绩 | 查看/删除成绩，验证去重与回退 |
 
 调试代码统一放 `patch/game/debug/`，文件名与参数同名，`index.html` 按参数动态注入。
 功能模块只通过 `window.DT2Audio`（解码）/ `window.DT2Sound`（声音检测）/ `window.DT2Input`（输入）暴露状态。
@@ -148,6 +152,9 @@ POST /api/audio-log  → data/audio.log   音频采样（A）与合成点击（C
 - 分辨率档位依赖 CSS zoom，超宽屏/多显示器切换未充分验证；异常时选“原生”恢复。
 - 金币与 HUD 数字之间有一次同步延迟（等下一次 `playerSynchro`）。
 - 科技升级（`productionUpgrade`）仍是原版逻辑，表现待验证。
+- **游戏自带的「顶级玩家」排行榜不可用**：它由 Google Play Games 驱动，WebGL 构建里插件原生层
+  在打包时被剥离（asm 导入表无任何插件符号），面板会一直停在「正在获取排行榜」。
+  排行榜改由悬浮球「竞技场」页签提供，数据来自服务端记录。
 
 ## 开发约定
 

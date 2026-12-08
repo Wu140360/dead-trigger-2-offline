@@ -2,6 +2,29 @@
 
 > 每次合入 `main` 时同步更新本文件与相关文档（见 README「开发约定」）。
 
+## v2.3.0 — 竞技场排行榜与面板重做（2026-12-09）
+
+**助剂到期**
+
+- 助剂是带 `EndTime` 的 `Equip.Boosters.*` 记录，到期后客户端只隐藏图标，效果仍生效
+- 运行时 `sweepBoosters()`：`fullProfile`/`processTimers` 下发前把过期项移回 `Inventory`
+- `tools/booster-test.js` 覆盖 过期/未到期/永久/武器不受影响 四种情况
+
+**竞技场成绩与排行榜**
+
+- 结算命令是 `batchCommand`，`missionEnd` 在 `param` 数组子项里（任务 id `Mission.arena_gas.ARENA`）
+- 记录 score/kills/waves/time 到 `data/arena.json`；接口 `GET /api/game/arena` **每人只返回最好一局**
+- 后台 `/admin` 新增「竞技场成绩」：刷新 / 删除单账号 / 清空，接口带管理员令牌
+
+**悬浮球面板重做**
+
+- 「一行一项」布局：左标签 / 右控件；选项 ≥4 时整行铺开
+- 字号体系 12/13/15/17，数字 `tabular-nums`，间距 4pt 栅格
+- 竞技场：我的最佳数据条 + 排行榜两列（玩家/分数），自己的行左侧金条
+- 页签顺序 画面 → 操作 → 竞技场
+
+**已知限制**：游戏自带「顶级玩家」面板不可用（GPGS 原生层在 WebGL 构建里被剥离）
+
 ## v2.2.0 — 触屏重建、音频解耦、目录整理（2026-12-08）
 
 **触屏模拟层按游戏模型重建**
