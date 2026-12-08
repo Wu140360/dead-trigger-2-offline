@@ -4,7 +4,6 @@
 (function () {
   'use strict';
 
-  var scope = 'global';       // global = 所有账号；friend = 只看自己
   var rows = null;            // null = 还没取到
   var err = '';
   var lastAt = 0;
@@ -52,23 +51,21 @@
       '</div>';
   }
 
+  function bestText() {
+    if (!rows) return '读取中…';
+    var b = best();
+    if (!b) return '还没有成绩';
+    return '<b>' + b.score + '分</b>　' + fmtTime(b.time) + '　' + b.kills + '杀/' + (b.waves || 0) + '波' +
+      (/FAIL|KILLED/i.test(b.result || '') ? '' : '　★');
+  }
+
   function html() {
     if (err) return '<div class="da-empty">' + err + '</div>';
     if (!rows) { load(true); return '<div class="da-empty">读取中…</div>'; }
     if (!rows.length) return '<div class="da-empty">还没有成绩<br>打完一局死亡竞技场后自动记录</div>';
-
-    var b = best();
-    var out = '';
-    if (b) {
-      out += '<div class="da-best">我的最佳　<b>' + b.score + '分</b>　' + fmtTime(b.time) +
-        '　' + b.kills + '杀/' + (b.waves || 0) + '波' + (/FAIL|KILLED/i.test(b.result || '') ? '' : ' ★') + '</div>';
-    }
-    var list = scope === 'friend' ? rows.filter(function (r) { return r.mine; }) : rows;
-    if (!list.length) return out + '<div class="da-empty">暂无记录</div>';
-    out += '<div class="da-head"><span class="p">#</span><span class="n">玩家</span>' +
+    var head = '<div class="da-head"><span class="p">#</span><span class="n">玩家</span>' +
       '<span class="s">分数</span><span class="t">用时</span><span class="k">战绩</span></div>';
-    out += list.slice(0, 20).map(rowHtml).join('');
-    return out;
+    return head + rows.map(rowHtml).join('');
   }
 
   function css() {
@@ -76,10 +73,6 @@
     var st = document.createElement('style');
     st.id = 'dt2-arena-css';
     st.textContent = [
-      '#dt2-panel .da-best{font-size:13px;color:#c9bfa4;background:rgba(216,180,90,.08);',
-      'border:1px solid rgba(216,180,90,.22);border-left:3px solid #d8b45a;border-radius:2px;',
-      'padding:10px 12px;margin:0 16px 14px;letter-spacing:.5px}',
-      '#dt2-panel .da-best b{color:#f0d79a;font-size:18px;font-variant-numeric:tabular-nums}',
       '#dt2-panel .da-head,#dt2-panel .dar{display:flex;align-items:center;gap:8px;padding:0 16px}',
       '#dt2-panel .da-head{height:26px;color:#7f878d;font-size:11.5px;letter-spacing:1.5px}',
       '#dt2-panel .dar{height:42px;font-size:14.5px;border-left:3px solid transparent;',
@@ -104,20 +97,18 @@
       id: 'arena',
       title: '竞技场',
       items: [
-        { id: 'scope', type: 'segmented', title: '排行榜',
-          options: [['global', '全球'], ['friend', '我的']],
-          value: function () { return scope; },
-          onSelect: function (v) { scope = v; } },
-        { id: 'locate', type: 'button', text: '定位我的成绩',
-          onClick: function () {
-            var el = document.getElementById('dt2-arena-me');
-            if (!el) { window.DT2UI.toast('还没有你的成绩'); return; }
-            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            el.animate ? el.animate([{ background: 'rgba(224,191,112,.45)' }, { background: 'rgba(214,178,92,.16)' }], { duration: 700 }) : 0;
-          } },
-        { id: 'board', type: 'note', text: html, refresh: false },
-        { id: 'reload', type: 'button', text: '刷新成绩',
-          onClick: function () { load(true); window.DT2UI.toast('已刷新'); } },
+        { id: 'best', type: 'stat', sec: '我的最佳', text: bestText, refresh: false },
+        { id: 'tools', type: 'actions', refresh: false, items: [
+          { text: '我的', onClick: function () {
+              var el = document.getElementById('dt2-arena-me');
+              if (!el) { window.DT2UI.toast('还没有你的成绩'); return; }
+              el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              if (el.animate) el.animate(
+                [{ background: 'rgba(216,180,90,.42)' }, { background: 'rgba(216,180,90,.09)' }], { duration: 650 });
+            } },
+          { text: '刷新', onClick: function () { load(true); window.DT2UI.toast('已刷新'); } },
+        ] },
+        { id: 'board', type: 'note', text: html, refresh: false, sec: '排行榜' },
       ],
     });
   }

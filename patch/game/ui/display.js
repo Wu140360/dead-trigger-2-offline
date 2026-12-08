@@ -142,7 +142,7 @@
       id: 'video',
       title: '画面',
       items: [
-        { id: 'quality', type: 'segmented', title: '画质', options: QUALITY,
+        { id: 'quality', type: 'segmented', title: '画质', options: QUALITY, sec: '画面',
           value: function () { return cfg.q; },
           onSelect: function (v) {
             cfg.q = v; save();
@@ -157,14 +157,14 @@
             try { localStorage.setItem('dt2_msaa', on ? '1' : '0'); } catch (e) {}
             window.DT2UI.toast('抗锯齿：' + (on ? '开' : '关') + '（重开页面生效）');
           } },
-        { id: 'res', type: 'segmented', title: '分辨率', options: RES,
+        { id: 'res', type: 'segmented', title: '分辨率', options: RES, sec: '输出',
           value: function () { return cfg.res; },
           onSelect: function (v) { cfg.res = v; save(); applyResolution(); } },
         { id: 'fps', type: 'segmented', title: '帧率上限', options: FPS,
           value: function () { return cfg.fps; },
           onSelect: function (v) { cfg.fps = v; save(); paintStatus(); } },
         { id: 'status', type: 'note', domId: 'dt2-status', text: function () { return '当前帧率：--'; } },
-        { id: 'fs', type: 'button', title: '全屏', text: '全屏', onClick: toggleFullscreen },
+        { id: 'fs', type: 'actions', refresh: false, items: [{ text: '全屏', onClick: toggleFullscreen }] },
       ],
     });
     paintStatus();
