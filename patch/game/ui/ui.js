@@ -180,7 +180,7 @@
       }).join('');
       return '<div data-pane="' + s.id + '"' + (s.id === current ? '' : ' style="display:none"') + '>' + body + '</div>';
     }).join('');
-    panel.innerHTML = '<div class="hd"><b>设定</b><button class="x" aria-label="关闭">×</button></div>' +
+    panel.innerHTML = '<div class="hd"><b>设置</b><button class="x" aria-label="关闭">×</button></div>' +
       '<div class="tabs">' + tabs + '</div>' + panes;
     panel.querySelector('.hd .x').onclick = function () { closePanel(); };
 

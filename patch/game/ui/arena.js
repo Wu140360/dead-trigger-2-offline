@@ -46,8 +46,6 @@
       '<span class="p">' + (i + 1) + '</span>' +
       '<span class="n">' + name + win + '</span>' +
       '<span class="s">' + r.score + '</span>' +
-      '<span class="t">' + fmtTime(r.time) + '</span>' +
-      '<span class="k">' + r.kills + '杀/' + (r.waves || 0) + '波</span>' +
       '</div>';
   }
 
@@ -64,7 +62,7 @@
     if (!rows) { load(true); return '<div class="da-empty">读取中…</div>'; }
     if (!rows.length) return '<div class="da-empty">还没有成绩<br>打完一局死亡竞技场后自动记录</div>';
     var head = '<div class="da-head"><span class="p">#</span><span class="n">玩家</span>' +
-      '<span class="s">分数</span><span class="t">用时</span><span class="k">战绩</span></div>';
+      '<span class="s">分数</span></div>';
     return head + rows.map(rowHtml).join('');
   }
 
@@ -80,10 +78,8 @@
       '#dt2-panel .dar.me{border-left-color:#d8b45a;background:rgba(216,180,90,.09)}',
       '#dt2-panel .dar .p,#dt2-panel .da-head .p{width:20px;color:#7f878d;font-variant-numeric:tabular-nums}',
       '#dt2-panel .dar .n,#dt2-panel .da-head .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '#dt2-panel .dar .s,#dt2-panel .da-head .s{width:66px;text-align:right;color:#f0d79a;',
-      'font-weight:600;font-variant-numeric:tabular-nums}',
-      '#dt2-panel .dar .t,#dt2-panel .da-head .t{width:48px;text-align:right;color:#98a0a6;font-variant-numeric:tabular-nums}',
-      '#dt2-panel .dar .k,#dt2-panel .da-head .k{width:84px;text-align:right;color:#98a0a6;font-size:12.5px}',
+      '#dt2-panel .dar .s,#dt2-panel .da-head .s{width:84px;text-align:right;color:#f0d79a;',
+      'font-weight:600;font-variant-numeric:tabular-nums;font-size:15px}',
       '#dt2-panel .da-empty{color:#7f878d;font-size:13px;text-align:center;padding:26px 16px;line-height:1.8}',
     ].join('');
     document.head.appendChild(st);
